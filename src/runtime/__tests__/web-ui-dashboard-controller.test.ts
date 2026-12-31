@@ -55,6 +55,20 @@ function fixture() {
 }
 
 describe("Dashboard read lifecycle", () => {
+  it("loads just Home preferences and discards a late greeting from another environment", async () => {
+    const f = fixture();
+    const first = deferred<unknown>();
+    const queryTables = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue({ preferences: { firstName: "Current" } });
+    Object.assign(f.client, { supportsTables: () => true, queryTables });
+    f.controller.setActive(true);
+    f.controller.setReady();
+    await vi.waitFor(() => expect(queryTables).toHaveBeenCalledWith({ kind: "preferences" }, "dev"));
+    f.setEnvironment("prod");
+    f.controller.environmentChanged();
+    first.resolve({ preferences: { firstName: "Previous" } });
+    await vi.waitFor(() => expect(f.controller.snapshot().personalPreferences).toEqual({ firstName: "Current" }));
+  });
+
   it("waits for readiness and handles the canonical session-list status callbacks", async () => {
     const f = fixture();
     f.controller.setActive(true);

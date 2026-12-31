@@ -15,6 +15,7 @@ test("model wizard drops a delayed old-address catalog and saves the latest visi
   await h.wizard.open();
   h.choose("new:ollama");
   h.click("next");
+  h.chooseRoute("execution-agent-v1");
   h.input("model-id", "old-model");
   h.input("ollama-base-url", "http://old.invalid:11434");
   h.click("inspect-model-connection");
@@ -25,6 +26,7 @@ test("model wizard drops a delayed old-address catalog and saves the latest visi
   await Promise.resolve();
   await Promise.resolve();
   expect(h.dialog.querySelector("[data-connection-models]")).toBeNull();
+  expect(h.field("chat-choice")).toBeNull();
   expect(h.dialog.textContent).not.toContain("old-only");
   h.click("next");
   h.click("finish");
@@ -41,6 +43,7 @@ test("first-install guide drops stale discovery and saves edits entered during t
   await h.open();
   h.changeProvider("ollama");
   h.submit();
+  h.chooseRoute("execution-agent-v1");
   h.inputModel("old-model");
   h.inputBaseUrl("http://old.invalid:11434");
   h.click("inspect-model-connection");
@@ -61,9 +64,10 @@ test("a discovered catalog warns on typos, accepts implicit latest tags, and nev
   const inspectConnection = vi.fn(async () => ({ connection: { models: ["qwen:latest"] } }));
   const h = createModelWizardHarness({ inspectConnection });
   await h.wizard.open({ providerId: "local" });
+  h.chooseRoute("execution-agent-v1");
   h.input("model-id", "qwen");
   h.click("inspect-model-connection");
-  await vi.waitFor(() => expect(h.dialog.querySelector("[data-connection-models]")).not.toBeNull());
+  await vi.waitFor(() => expect(h.field("chat-choice")?.value).toBe("qwen:latest"));
   const feedback = () => h.dialog.querySelector("[data-connection-inspection-message]")!.textContent;
   expect(feedback()).not.toContain("was not found");
   h.input("model-id", "qwen-typo:9b");
@@ -84,6 +88,7 @@ test("editing only the model during discovery evaluates the latest model against
   const pending = deferredCatalog();
   const h = createModelWizardHarness({ inspectConnection: () => pending.promise });
   await h.wizard.open({ providerId: "local" });
+  h.chooseRoute("execution-agent-v1");
   h.input("model-id", "installed");
   h.click("inspect-model-connection");
   h.input("model-id", "not-installed");

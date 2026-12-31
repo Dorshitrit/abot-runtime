@@ -56,3 +56,24 @@
   background: var(--accent-soft);
   color: var(--text-strong);
 }
+
+.managed-llama-status {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.managed-llama-summary {
+  border-radius: 10px;
+  padding: 14px 16px;
+  background: var(--accent-soft);
+  font-size: var(--font-size-md);
+  overflow-wrap: anywhere;
+}
+.managed-llama-summary p { margin: 5px 0 0; }
+.managed-llama-status [data-managed-llama-action="manage"] {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  border-color: var(--accent);
+  width: 100%;
+}
+.managed-llama-status [data-managed-llama-action="refresh"] { width: 100%; }

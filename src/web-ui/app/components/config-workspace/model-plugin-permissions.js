@@ -25,14 +25,16 @@ function modelLabel(file) {
   return file.config.label || file.id;
 }
 
-function renderCapabilitySwitch(file, plugin, capability) {
+function renderCapabilitySwitch(file, plugin, capability, pluginReasonId) {
   const reason = capability.blockedReason;
-  const reasonId = `model-tool-policy-${encodeURIComponent(file.id)}-${encodeURIComponent(plugin.id)}-${encodeURIComponent(capability.id)}`;
+  const sharedReason = reason && reason === plugin.controlBlockedReason;
+  const reasonId = sharedReason ? pluginReasonId
+    : `model-tool-policy-${encodeURIComponent(file.id)}-${encodeURIComponent(plugin.id)}-${encodeURIComponent(capability.id)}`;
   return `<li class="plugin-capability-row">
     <div class="plugin-capability-copy">
       <code>${escapeHtml(capability.id)}</code>
       ${capability.description ? `<p class="plugin-capability-description" title="${escapeAttribute(capability.description)}">${escapeHtml(capability.description)}</p>` : ""}
-      ${reason ? `<p class="plugin-capability-policy" id="${escapeAttribute(reasonId)}">${escapeHtml(reason)}</p>` : ""}
+      ${reason && !sharedReason ? `<p class="plugin-capability-policy" id="${escapeAttribute(reasonId)}">${escapeHtml(reason)}</p>` : ""}
     </div>
     <label class="plugin-capability-switch">
       <input type="checkbox" role="switch" data-config-action="model-plugin-capability-enabled"
@@ -54,6 +56,8 @@ function renderPluginRow(file, plugin, globalPlugin, viewState) {
   const pluginIdentity = `${encodeURIComponent(file.id)}-${encodeURIComponent(plugin.id)}`;
   const summaryId = `model-plugin-summary-${pluginIdentity}`;
   const reasonId = `model-plugin-policy-${pluginIdentity}`;
+  const platformUnavailable = isPluginPlatformUnavailable(plugin.compatibility);
+  const extraReason = !platformUnavailable && plugin.inactiveReason && plugin.inactiveReason !== reason;
   const globallyRestricted = ["partial", "disabled"].includes(
     globalPlugin.state,
   );
@@ -62,9 +66,10 @@ function renderPluginRow(file, plugin, globalPlugin, viewState) {
       <summary id="${escapeAttribute(summaryId)}">
         <span class="model-plugin-name" title="${escapeAttribute(plugin.id)}">${escapeHtml(plugin.id)}</span>
         <span class="model-plugin-row-status">
-          <span class="model-plugin-availability" data-model-plugin-active="${plugin.active}">${plugin.active ? "Active" : `Inactive · ${escapeHtml(plugin.inactiveReason)}`}</span>
-          ${isPluginPlatformUnavailable(plugin.compatibility) ? '<span class="model-plugin-platform-note">Unavailable on this host</span>' : ""}
-          ${globallyRestricted ? '<span class="model-plugin-global-note">Global restrictions</span>' : ""}
+          <span class="model-plugin-availability" data-model-plugin-active="${plugin.active}"
+            ${plugin.inactiveReason ? `title="${escapeAttribute(plugin.inactiveReason)}"` : ""}>${plugin.active ? "Active" : "Inactive"}</span>
+          ${platformUnavailable ? '<span class="model-plugin-platform-note">Unavailable on this host</span>' : ""}
+          ${globallyRestricted && plugin.active ? '<span class="model-plugin-global-note">Global restrictions</span>' : ""}
           <span class="plugin-selection-state" data-plugin-state="${escapeAttribute(plugin.active ? plugin.state : "disabled")}">${plugin.activeCapabilityCount}/${count} tools active</span>
         </span>
       </summary>
@@ -72,8 +77,9 @@ function renderPluginRow(file, plugin, globalPlugin, viewState) {
       <div class="model-plugin-details-body">
         ${plugin.description ? `<p class="model-plugin-description">${escapeHtml(plugin.description)}</p>` : ""}
         ${reason ? `<p class="plugin-capability-policy model-plugin-policy" id="${escapeAttribute(reasonId)}">${escapeHtml(reason)}</p>` : ""}
+        ${extraReason ? `<p class="model-plugin-policy">${escapeHtml(plugin.inactiveReason)}</p>` : ""}
         <ul class="plugin-capability-list model-plugin-capability-list" aria-label="${escapeAttribute(`Tools in ${plugin.id} for ${modelLabel(file)}`)}">
-          ${count ? plugin.capabilities.map((capability) => renderCapabilitySwitch(file, plugin, capability)).join("") : '<li class="plugin-capability-empty">This plugin does not expose any tools.</li>'}
+          ${count ? plugin.capabilities.map((capability) => renderCapabilitySwitch(file, plugin, capability, reasonId)).join("") : '<li class="plugin-capability-empty">This plugin does not expose any tools.</li>'}
         </ul>
       </div>
     </details>
@@ -101,13 +107,8 @@ function renderSavedRules(file, viewState) {
 
 export function renderModelPluginPermissions(file, catalog, viewState = {}) {
   if (!catalog) return "";
-  const open = catalog.error || viewState.expandedSections?.has(file.id);
-  const summaryId = `model-plugin-access-${encodeURIComponent(file.id)}`;
   if (modelPluginRulesNeedRepair(file.config)) {
-    return `<details class="model-plugin-permissions" data-model-plugin-section="${escapeAttribute(file.id)}" open>
-      <summary id="${escapeAttribute(summaryId)}">Plugin access</summary>
-      <p class="error-text">Repair plugins.deny in the model configuration file shown above before changing model plugin restrictions.</p>
-    </details>`;
+    return `<p class="error-text">Repair plugins.deny in the model configuration file shown above before changing model plugin restrictions.</p>`;
   }
   const plugins = catalog.plugins.map((plugin) =>
     projectModelPluginSelection(file.config, plugin, catalog.plugins),
@@ -120,11 +121,11 @@ export function renderModelPluginPermissions(file, catalog, viewState = {}) {
     (count, plugin) => count + plugin.capabilities.length,
     0,
   );
-  return `<details class="model-plugin-permissions" data-model-plugin-section="${escapeAttribute(file.id)}" aria-label="${escapeAttribute(`Plugin access for ${modelLabel(file)}`)}" ${open ? "open" : ""}>
-    <summary id="${escapeAttribute(summaryId)}">
-      <span>Plugin access</span>
-      <span class="model-plugin-summary-count">${plugins.length} plugins · ${activeCount}/${capabilityCount} tools active</span>
-    </summary>
+  return `<section class="model-plugin-permissions" aria-label="${escapeAttribute(`Plugin access for ${modelLabel(file)}`)}">
+    <h4 class="model-settings-heading">
+      Plugin access
+      <small>${plugins.length} plugins · ${activeCount}/${capabilityCount} tools active</small>
+    </h4>
     <div class="model-plugin-permissions-body">
       <p class="model-plugin-help">Allow plugins and individual tools for <strong>${escapeHtml(modelLabel(file))}</strong>. Availability follows its execution route; saved permissions are retained. Global restrictions still apply. Save this model, then apply changes.</p>
       ${catalog.error ? `<p class="error-text">Plugin list unavailable: ${escapeHtml(catalog.error)}. Refresh configuration to retry; saved restrictions are retained.</p>` : ""}
@@ -133,5 +134,5 @@ export function renderModelPluginPermissions(file, catalog, viewState = {}) {
       </div>
       ${renderSavedRules(file, viewState)}
     </div>
-  </details>`;
+  </section>`;
 }

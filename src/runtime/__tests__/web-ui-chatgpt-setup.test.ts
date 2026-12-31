@@ -3,9 +3,17 @@ import { createModelWizardHarness, modelSetupCatalog } from "./support/model-set
 import { chatgptUiClient, connectedChatgptAccount as account } from "./support/chatgpt-account-ui-fixture.js";
 import { renderChatgptAccounts, chatgptAuthorizationUrl } from "../../web-ui/app/components/chatgpt-accounts/rendering.js";
 import { runtimeSetupConnectionInput } from "../../web-ui/app/components/runtime-setup/connection-input.js";
-import { renderConnectionFields } from "../../web-ui/app/components/runtime-setup/connection-form.js";
+import { renderConnectionFields, renderProviderChoices } from "../../web-ui/app/components/runtime-setup/connection-form.js";
 
 describe("ChatGPT connection setup", () => {
+  test("describes the ChatGPT plan when onboarding supplies only the sign-in label", () => {
+    const html = renderProviderChoices({
+      providers: [{ id: "openai-chatgpt", label: "Continue with ChatGPT" }],
+    });
+    expect(html).toContain("Use your ChatGPT plan");
+    expect(html).not.toContain("your computer or server");
+  });
+
   test("add-model uses an existing pinned registration and leaves the key input absent", async () => {
     const client = chatgptUiClient();
     const harness = createModelWizardHarness({ chatgptClient: client, loadSetup: async () => ({

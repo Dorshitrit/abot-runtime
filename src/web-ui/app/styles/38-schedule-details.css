@@ -1,0 +1,237 @@
+/* Read-only schedule and the recorded settings of its individual runs. */
+.schedule-detail-body {
+  min-width: 0;
+  padding: 2px 5px 18px;
+  font-size: var(--font-size-md);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.schedule-task-prompt {
+  margin: 0 0 14px;
+  max-height: min(360px, 45vh);
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: var(--font-size-lg);
+  line-height: 1.6;
+}
+
+.schedule-detail-body svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.schedule-detail-body summary {
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.schedule-detail-body summary:hover {
+  color: var(--text-strong);
+}
+
+.schedule-detail-body summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.schedule-job-info {
+  margin-bottom: 16px;
+}
+
+.schedule-job-info > summary,
+.schedule-facts {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  list-style: none;
+}
+
+.schedule-job-info > summary > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.schedule-job-info > summary::-webkit-details-marker,
+.schedule-history > summary::-webkit-details-marker {
+  display: none;
+}
+
+.schedule-job-info[open] > summary > span:last-child svg,
+.schedule-history[open] > summary > svg:last-child {
+  transform: rotate(180deg);
+}
+
+.schedule-facts {
+  margin: 12px 0;
+}
+
+.schedule-facts div {
+  min-width: 0;
+}
+
+.schedule-facts dt,
+.schedule-run-meta,
+.schedule-history-bar,
+.schedule-id {
+  color: var(--muted);
+}
+
+.schedule-facts dd {
+  margin: 0;
+}
+
+.schedule-detail-actions,
+.schedule-history-bar,
+.schedule-history-nav,
+.schedule-run-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.schedule-detail-actions > button,
+.schedule-history > summary,
+.schedule-history-nav button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: auto;
+  min-height: 34px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text);
+  font-size: var(--font-size-md);
+  font-weight: 400;
+  list-style: none;
+}
+
+.schedule-detail-actions > button:hover:not(:disabled),
+.schedule-history > summary:hover,
+.schedule-history-nav button:hover:not(:disabled) {
+  background: var(--control-bg-hover);
+  color: var(--text-strong);
+}
+
+.schedule-detail-actions > [data-job-action="cancel"] {
+  margin-inline-start: auto;
+  border-color: transparent;
+  color: var(--danger);
+}
+
+.schedule-detail-actions > [data-job-action="cancel"]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+  color: var(--danger);
+}
+
+/* Keep the native disclosure in the toolbar and its page below all controls. */
+.schedule-history {
+  display: contents;
+}
+
+.schedule-history::details-content {
+  display: contents;
+}
+
+.schedule-history:not([open]) > .schedule-history-page {
+  display: none;
+}
+
+.schedule-history-page {
+  order: 1;
+  flex: 1 1 100%;
+  min-width: 0;
+  margin-top: 6px;
+}
+
+.schedule-history-bar,
+.schedule-run-heading {
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+
+.schedule-history-bar,
+.schedule-run {
+  border-top: 1px solid var(--line);
+  padding-block: 14px;
+}
+
+.schedule-run:last-child {
+  padding-bottom: 0;
+}
+
+.schedule-run-heading {
+  margin-bottom: 5px;
+}
+
+.schedule-run-heading strong {
+  font-weight: 500;
+}
+
+.schedule-run details {
+  margin-top: 8px;
+}
+
+.schedule-run pre {
+  max-height: 360px;
+  overflow: auto;
+  padding: 12px;
+  margin: 8px 0;
+  border-radius: 8px;
+  background: var(--bg);
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.schedule-run .schedule-text-button {
+  width: auto;
+  margin-top: 6px;
+  padding-inline: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--accent);
+  font: inherit;
+}
+
+.schedule-run .schedule-text-button:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.schedule-id {
+  display: block;
+  margin-top: 8px;
+  font-size: var(--font-size-sm);
+}
+
+.schedule-detail-empty {
+  padding: 32px 18px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.schedule-detail-empty h3 {
+  color: var(--text-strong);
+  font-weight: 500;
+}
+
+@media (pointer: coarse) {
+  .schedule-detail-actions > button,
+  .schedule-history > summary,
+  .schedule-history-nav button,
+  .schedule-run .schedule-text-button,
+  .schedule-run summary {
+    min-height: 44px;
+  }
+}

@@ -1,6 +1,6 @@
-/** Move the existing roster only. Its windows, forms and drafts stay on Home. */
+/** The roster can stay docked even while its conversation windows are hidden. */
 export function createAgentRailPlacement({
-  rail, view, onLayoutChange, getEnvironmentId, prepareHome, isHome, onAction,
+  rail, view, onLayoutChange, getEnvironmentId, prepareHome, isHome, showConversations, onAction,
 }) {
   if (!rail) return { sync: () => false };
   const doc = rail.ownerDocument;
@@ -43,12 +43,18 @@ export function createAgentRailPlacement({
     if (!button || button.disabled) return;
     if (!button.dataset.agentId && !button.dataset.agentsAction) return;
     const environment = getEnvironmentId();
+    if (!canFollowAgent(button, environment)) return;
+    if (button.dataset.agentId) return openConversation(event);
+    // Creation and archive management still use the guarded Home flow.
     const onHome = isHome();
     const activate = onHome ? null : await prepareHome();
     if (!canFollowAgent(button, environment)) return;
     if (!onHome && !activate?.()) return;
     if (!isHome() || !canFollowAgent(button, environment)) return;
     await onAction(event);
+  }
+  function openConversation(event) {
+    if (showConversations()) return onAction(event);
   }
   rail.addEventListener("click", event => followAgent(event).catch(error => view.error(error.message)));
   return { sync };

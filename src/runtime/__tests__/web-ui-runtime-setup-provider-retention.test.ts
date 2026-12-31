@@ -284,6 +284,7 @@ describe("unfinished setup provider ownership", () => {
     await harness.open();
     harness.changeProvider("ollama");
     harness.submit();
+    harness.chooseRoute("execution-agent-v1");
     harness.inputModel("abandoned-local-model");
     harness.click("back");
     harness.changeProvider("openai");

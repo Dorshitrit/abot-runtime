@@ -42,6 +42,34 @@ describe("notification presentation and navigation", () => {
     expect(html).not.toContain('<details class="notification-item-details" open');
   });
 
+  test("keeps read controls and safe source links accessible when only icons are shown", () => {
+    const html = renderNotificationItem({ ...notice, readAt: 2 }, true);
+    expect(html).not.toContain('aria-label="Unread"');
+    expect(html).toMatch(/<button[^>]*data-notification-action="read"[^>]*aria-label="Mark unread"[^>]*disabled/);
+    expect(html).toMatch(/<a [^>]*data-notification-action="open"[^>]*aria-label="Open source"/);
+    expect(renderNotificationItem(notice, false)).toContain('title="Mark read"');
+  });
+
+  test("shows the saved desktop switches and prevents edits while saving", () => {
+    const preferences = defaultNotificationPreferences();
+    const html = renderNotificationSettings({
+      preferences: { ...preferences, desktopEnabled: false, kinds: { ...preferences.kinds, reply: true } },
+      busy: true, desktop: { message: "Open <settings>" },
+    });
+    expect(html).toContain("Open &lt;settings&gt;");
+    const switches = html.match(/<input[^>]*role="switch"[^>]*>/g) || [];
+    expect(switches).toHaveLength(Object.keys(preferences.kinds).length + 1);
+    for (const control of switches) expect(control).toContain("disabled");
+    expect(switches.find((control: string) => control.includes("desktopEnabled"))).not.toContain("checked");
+    expect(switches.find((control: string) => control.includes('data-notification-kind="reply"'))).toContain("checked");
+  });
+
+  test("explains missing settings while loading and keeps errors visible", () => {
+    expect(renderNotificationSettings({ loading: true })).toContain("Loading notification settings");
+    expect(renderNotificationSettings({ supported: false })).toContain("unavailable");
+    expect(renderNotificationSettings({ error: "Failed <read>" })).toContain("Failed &lt;read&gt;");
+  });
+
   test.each(["failed", "unknown", "unavailable"])("shows a safe %s delivery reason inside expanded details", async (status) => {
     const reason = "<img src=x onerror=alert(1)> Desktop alerts are blocked.";
     const html = renderNotificationItem({ ...notice, delivery: { status, error: reason } }, false);

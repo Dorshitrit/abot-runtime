@@ -44,7 +44,7 @@ export interface ModelSetupWizardDependencies {
 export declare function createModelSetupWizard(
   dependencies: ModelSetupWizardDependencies,
 ): {
-  open(options?: { providerId?: string }): Promise<boolean>;
+  open(options?: { providerId?: string; providerList?: "saved" | "new" }): Promise<boolean>;
   close(): boolean;
   isOpen(): boolean;
   isBusy(): boolean;

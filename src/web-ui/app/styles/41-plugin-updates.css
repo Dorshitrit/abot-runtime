@@ -10,7 +10,7 @@
   overflow-wrap: anywhere;
 }
 
-.plugin-card .plugin-update-bar {
+.plugin-details .plugin-update-bar {
   border-top: 1px solid var(--config-line);
   margin-top: 12px;
   padding-top: 12px;

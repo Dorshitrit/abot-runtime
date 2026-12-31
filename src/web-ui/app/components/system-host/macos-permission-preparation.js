@@ -38,6 +38,11 @@ export function createMacPermissionPreparation({
       return receipt.permissions.accessibility === "required";
     return false;
   }
+  function revealPermissionFeedback(route) {
+    const panel = state.root?.querySelector(`[data-permission-route="${route.selector}"]`);
+    if (!panel || panel.closest?.("[hidden]")) return;
+    panel.querySelector('[role="status"], [role="alert"]')?.scrollIntoView?.({ block: "nearest" });
+  }
   async function prepare(permission, scope = "companion") {
     const route = macPermissionScopes[scope];
     if (!route || !canPreparePermissions(route)) return false;
@@ -57,7 +62,8 @@ export function createMacPermissionPreparation({
         throw new Error("permission_receipt_binding_invalid");
       if (receipt.scope !== scope || !hasCompletePermissionReceipt(receipt))
         throw new Error("permission_receipt_unavailable");
-      state[route.receiptKey] = receipt;
+      // Keep the request hint scoped to this result. A new check or owner change clears it.
+      state[route.receiptKey] = permission ? { ...receipt, requestedPermission: permission } : receipt;
       return true;
     } catch {
       if (!canApplyPermissionResponse(operation, surface, route, binding)) return false;
@@ -66,6 +72,8 @@ export function createMacPermissionPreparation({
       return false;
     } finally {
       finishRequest(operation);
+      if (permission && canApplyPermissionResponse(operation, surface, route, binding))
+        revealPermissionFeedback(route);
     }
   }
   function afterPaint(root) {

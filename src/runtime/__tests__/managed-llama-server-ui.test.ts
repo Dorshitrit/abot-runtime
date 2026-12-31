@@ -33,6 +33,23 @@ const engineUpdate = {
   installedRelease: { tag: "b100" },
   release: { tag: "b200", name: "llama-b200.tar.gz", size: 1234 },
 };
+test("manual GGUF errors show only approved explanations and preserve the selected file for correction", async () => {
+  const h = await dialogFixture();
+  for (const [key, value] of Object.entries({ modelPath: "/synthetic/new.gguf", alias: "new" })) {
+    const input = h.element.querySelector('[data-llama-field="candidate:' + key + '"]')!;
+    input.value = value; input.dispatch("input");
+  }
+  for (const message of ["Split files are not supported. Choose a single GGUF file.", "private-error"]) {
+    h.api.managedLlamaServerAction.mockRejectedValueOnce(Object.assign(new Error("private-detail"), {
+      code: "unsupported_server_model", payload: { error: "unsupported_server_model", message },
+    }));
+    click(h.element, "inspect-model"); await settle();
+    expect(h.element.textContent).toContain(message === "private-error" ? "Could not check the GGUF" : message);
+    expect(h.element.textContent).not.toContain("private-");
+    expect(h.element.querySelector('[data-llama-field="candidate:modelPath"]')!.value).toBe("/synthetic/new.gguf");
+  }
+  expect(h.api.managedLlamaServerAction.mock.calls.map(([action]) => action)).toEqual(["inspect-model", "inspect-model"]);
+});
 test("a missing engine keeps the initial install action without an update prompt", async () => {
   const h = await dialogFixture();
   h.api.getManagedLlamaServer.mockResolvedValueOnce({ server: server({ installation: "missing", release: engineUpdate.release }) });
@@ -298,6 +315,14 @@ test("inserting or removing skipped models preserves the identity of expanded de
   click(h.element, "discover"); await settle();
   expect(section("skipped")).toBeNull(); expect(section("advanced").open).toBe(false); expect(section("models").open).toBe(true);
 });
+function chooseManagedModelRoute(container: FakeElement) {
+  const route = container.querySelector('[data-runtime-setup-field="execution-policy"][value="execution-agent-v1"]')!;
+  const next = () => container.querySelector('[data-model-action="next"], .runtime-setup-action[type="submit"]')!;
+  expect(next().disabled).toBe(true);
+  route.dispatch("input");
+  route.dispatch("change");
+  expect(next().disabled).toBe(false);
+}
 test("Models wizard selects a catalog model explicitly and saves its server revision without a credential", async () => {
   const api = client(); api.getManagedLlamaServer.mockResolvedValue({ server: server({ phase: "ready", ownsProcess: true }) });
   const h = createModelWizardHarness({ managedLlamaClient: api }); closers.push(h.wizard.dispose);
@@ -305,17 +330,21 @@ test("Models wizard selects a catalog model explicitly and saves its server revi
   const mode = h.dialog.querySelector('[data-managed-llama-field="mode"]')!; mode.value = "managed"; mode.dispatch("change"); await settle();
   const alias = h.dialog.querySelector('[data-managed-llama-field="alias"]')!; alias.value = "chat"; alias.dispatch("change");
   h.dialog.querySelector('[data-managed-llama-action="use"]')!.dispatch("click"); await settle();
+  chooseManagedModelRoute(h.dialog);
   h.click("next"); h.click("finish"); await h.settled();
   expect(h.requests).toHaveLength(1);
-  expect(h.requests[0]).toMatchObject({ model: "chat", managedLlama: true, managedLlamaRevision: "a".repeat(32) });
+  expect(h.requests[0]).toMatchObject({ model: "chat", managedLlama: true, executionPolicy: "execution-agent-v1", managedLlamaRevision: "a".repeat(32) });
   expect(h.requests[0]).not.toHaveProperty("apiKey"); expect(api.managedLlamaServerAction).not.toHaveBeenCalled();
 });
-test("onboarding forwards the selected server revision through the normal save path", async () => {
+async function selectOnboardingManagedModel() {
   const h = createModelWizardHarness(); h.wizard.dispose();
   const container = h.document.createElement("section"), region = h.document.createElement("section"); h.root.append(container); h.root.append(region);
   const api = client(); api.getManagedLlamaServer.mockResolvedValue({ server: server({ phase: "ready", ownsProcess: true }) });
-  const setup = { status: "required" as const, configExists: false, defaultContextWindowTokens: 4096,
-    providers: [{ id: "llamacpp" as const, label: "llama.cpp", requiresApiKey: false, credentialConfigured: false }] };
+  const setup = { status: "required" as const, configExists: false, defaultContextWindowTokens: 32768,
+    providers: [
+      { id: "llamacpp" as const, label: "llama.cpp", requiresApiKey: false, credentialConfigured: false },
+      { id: "openai" as const, label: "OpenAI", requiresApiKey: true, credentialConfigured: false },
+    ] };
   const saveSetup = vi.fn(async (_input: unknown) => ({ setup, activation: { status: "ready" as const } }));
   const guide = createRuntimeSetupGuide({ container: container as unknown as HTMLElement, conversationRegion: region as unknown as HTMLElement,
     managedLlamaClient: api, loadSetup: async () => ({ setup }), saveSetup, applySetup: async () => ({ activation: { status: "ready" } }),
@@ -325,9 +354,100 @@ test("onboarding forwards the selected server revision through the normal save p
   container.querySelector('[data-runtime-setup-field="provider"][value="llamacpp"]')!.dispatch("change"); container.querySelector("form")!.dispatch("submit");
   const mode = container.querySelector('[data-managed-llama-field="mode"]')!; mode.value = "managed"; mode.dispatch("change"); await settle();
   const alias = container.querySelector('[data-managed-llama-field="alias"]')!; alias.value = "chat"; alias.dispatch("change");
-  container.querySelector('[data-managed-llama-action="use"]')!.dispatch("click"); await settle(); container.querySelector("form")!.dispatch("submit"); await settle();
-  expect(saveSetup).toHaveBeenCalledOnce(); expect(saveSetup.mock.calls[0]![0]).toMatchObject({ managedLlama: true, managedLlamaRevision: "a".repeat(32), model: "chat" });
+  container.querySelector('[data-managed-llama-action="use"]')!.dispatch("click"); await settle();
+  chooseManagedModelRoute(container);
+  return { container, saveSetup };
+}
+test("onboarding drops the managed server context when switching providers", async () => {
+  const { container, saveSetup } = await selectOnboardingManagedModel();
+  const context = () => container.querySelector('[data-runtime-setup-field="context-window"]')!.value;
+  const back = () => container.querySelector('[data-runtime-setup-action="back"]')!.dispatch("click");
+  expect(context()).toBe("4096");
+  back();
+  container.querySelector('[data-runtime-setup-field="provider"][value="openai"]')!.dispatch("change");
+  container.querySelector("form")!.dispatch("submit");
+  expect(context()).toBe("256000");
+  expect(saveSetup).not.toHaveBeenCalled();
 });
+test("onboarding forwards the selected server revision through the normal save path", async () => {
+  const { container, saveSetup } = await selectOnboardingManagedModel();
+  container.querySelector("form")!.dispatch("submit"); await settle();
+  expect(saveSetup).toHaveBeenCalledOnce(); expect(saveSetup.mock.calls[0]![0]).toMatchObject({ managedLlama: true, executionPolicy: "execution-agent-v1", managedLlamaRevision: "a".repeat(32), model: "chat" });
+});
+test("checking the same managed model updates its status in place without selecting or saving it", async () => {
+  const h = createModelWizardHarness();
+  h.wizard.dispose();
+  const container = h.document.createElement("section");
+  h.root.append(container);
+  const api = client();
+  const response = { server: server({ phase: "ready" }) };
+  api.getManagedLlamaServer.mockResolvedValue(response);
+  const saveEmbedding = vi.fn(async () => ({}));
+  const guide = createRuntimeSetupGuide({
+    container: container as unknown as HTMLElement,
+    conversationRegion: h.document.createElement("section") as unknown as HTMLElement,
+    managedLlamaClient: api,
+    loadSetup: async () => ({ setup: {
+      status: "ready", configExists: true, defaultContextWindowTokens: 4096,
+      providers: [{ id: "ollama", label: "Ollama", requiresApiKey: false, credentialConfigured: false }],
+      existingModel: { provider: "ollama", model: "chat" },
+    } }),
+    loadEmbeddingStatus: async () => ({ status: { providers: [{ id: "local", type: "ollama" }] } }),
+    saveEmbedding, saveSetup: vi.fn(), applySetup: vi.fn(), discoverEmbeddingModels: vi.fn(),
+    loadPlugins: vi.fn(), setPlugin: vi.fn(),
+  });
+  closers.push(guide.dispose);
+  guide.bind();
+  guide.render({ status: "setup_required", showGuide: true });
+  await settle();
+  const check = () => container.querySelector('[data-runtime-setup-action="embedding-refresh-managed"]')!;
+  const field = () => container.querySelector('[data-runtime-setup-field="embedding-model"]')!;
+  const model = field();
+  const result = () => container.querySelector("[data-managed-embedding]")!.textContent;
+  expect(result()).toContain("embed is ready");
+  expect(result()).not.toContain("Start the local server");
+  const pending = deferred();
+  api.getManagedLlamaServer.mockReturnValueOnce(pending.promise);
+  check().focus();
+  check().dispatch("click");
+  expect(result()).toContain("Checking…");
+  expect(check().disabled).toBe(true);
+  expect(field()).toBe(model);
+  pending.resolve(response);
+  await settle();
+  expect(result()).toContain("Checked ");
+  expect(check().disabled).toBe(false);
+  expect(h.document.activeElement).toBe(check());
+  expect(field()).toBe(model);
+  expect(model.value).toBe("");
+  expect(container.querySelector("[data-wizard-footer]")!.inert).toBe(false);
+  expect(api.getManagedLlamaServer).toHaveBeenCalledTimes(2);
+  expect(api.managedLlamaServerAction).not.toHaveBeenCalled();
+  expect(saveEmbedding).not.toHaveBeenCalled();
+});
+
+test("managed checks explain missing, stopped and unreachable servers and allow retry", async () => {
+  const read = vi.fn(async (): Promise<any> => ({ server: server() }));
+  const step = createEmbeddingSetupStep({
+    container: { querySelector: () => null }, getEnvironmentId: () => "dev",
+    loadStatus: async () => ({}), loadManagedServer: read, onChange: vi.fn(),
+  });
+  await step.load();
+  const check = async () => { step.click("embedding-refresh-managed"); await settle(); return step.markup(); };
+  expect(await check()).toContain("Start the llama.cpp server");
+  read.mockResolvedValueOnce({ server: server({ settings: null }) });
+  expect(await check()).toContain("No embedding model configured");
+  read.mockRejectedValueOnce(new Error("offline"));
+  expect(await check()).toContain("Couldn’t check the server");
+  read.mockResolvedValueOnce({ server: server({ phase: "ready", settings: { embedding: { alias: "demo<x>" } } }) });
+  const html = await check();
+  expect(html).toContain("demo&lt;x&gt; is ready");
+  expect(html).not.toContain("Couldn’t check");
+  expect(step.state.managedLlamaEmbedding).toBe(false);
+  step.reset();
+  expect(step.state.managedCheck).toBeNull();
+});
+
 test("managed embeddings require explicit selection and save; editing returns to manual without a hidden credential flag", async () => {
   const changes = vi.fn(), requests: any[] = [];
   const step = createEmbeddingSetupStep({ container: { querySelector: () => null }, getEnvironmentId: () => "dev",

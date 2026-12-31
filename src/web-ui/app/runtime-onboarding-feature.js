@@ -14,6 +14,7 @@ export function createRuntimeOnboardingFeature({
   setMessageStatus,
   onStateChange,
   onFirstModelReady,
+  onSetupApplied,
 }) {
   const usesBridgeBackend = () => state.config?.backend === "bridge";
   let selectedGuide = null;
@@ -37,6 +38,7 @@ export function createRuntimeOnboardingFeature({
     });
     return createRuntimeSetupGuide({
       ...common,
+      tablesClient: runtimeClient.supportsTables?.() ? runtimeClient : undefined,
       chatgptClient: runtimeClient,
       managedLlamaClient: runtimeClient,
       onFirstModelReady,
@@ -44,8 +46,13 @@ export function createRuntimeOnboardingFeature({
       inspectConnection: (input) => runtimeClient.inspectModelConnection(input, selectedEnvironmentId()),
       openConfiguration: () => dom.modelsWorkspaceButton?.click(),
       saveSetup: (input) => runtimeClient.saveRuntimeSetup(input),
-      applySetup: () =>
-        runtimeClient.applyRuntimeConfiguration(selectedEnvironmentId()),
+      async applySetup() {
+        const environment = selectedEnvironmentId();
+        const result = await runtimeClient.applyRuntimeConfiguration(environment);
+        // Bootstrap may have read status before the first configuration existed.
+        if (environment === selectedEnvironmentId() && result?.activation?.status === "ready") void onSetupApplied?.();
+        return result;
+      },
       loadEmbeddingStatus: embedding.loadStatus,
       discoverEmbeddingModels: (providerId) =>
         runtimeClient.discoverLongTermMemoryModels({

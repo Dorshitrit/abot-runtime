@@ -1,3 +1,4 @@
+import type { EmbeddingProfileUsage } from "./embedding-profile-usage.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import type { LongTermMemoryOnboardingService } from "../../runtime/long-term-memory/onboarding/contracts.js";
@@ -12,6 +13,7 @@ export class LongTermMemoryOnboardingRoutes {
     private readonly service:
       | LongTermMemoryOnboardingService
       | (() => LongTermMemoryOnboardingService),
+    private readonly usage?: EmbeddingProfileUsage,
   ) {}
 
   private currentService(): LongTermMemoryOnboardingService {
@@ -21,6 +23,7 @@ export class LongTermMemoryOnboardingRoutes {
   async handle(params: {
     method: string;
     route: string;
+    environmentId?: string;
     url: URL;
     body: JsonBody;
     request: IncomingMessage;
@@ -41,14 +44,18 @@ export class LongTermMemoryOnboardingRoutes {
   private async handleKnownRoute(params: {
     method: string;
     route: string;
+    environmentId?: string;
     url: URL;
     body: JsonBody;
     request: IncomingMessage;
     response: ServerResponse;
   }): Promise<boolean> {
     if (params.method === "GET" && params.route === "runtime/memory") {
+      const includeUsage = params.url.searchParams.get("usage") === "1";
+      const usage = includeUsage ? await this.usage?.read(params.environmentId ?? "") : undefined;
       sendJson(params.response, 200, {
         ok: true,
+        ...(usage ? { usage } : {}),
         status: await this.currentService().status(),
       });
       return true;
@@ -110,10 +117,11 @@ export class LongTermMemoryOnboardingRoutes {
         request: params.request,
         response: params.response,
         reason: "memory_profile_remove_request_aborted",
-        run: (abortSignal) => this.currentService().removeProfile({
-          profileId: getString(params.body?.profileId),
-          abortSignal,
-        }),
+        run: (abortSignal) => {
+          const profileId = getString(params.body?.profileId);
+          if (this.usage) return this.usage.removeProfile(profileId, abortSignal);
+          return this.currentService().removeProfile({ profileId, abortSignal });
+        },
       });
       sendJson(params.response, 200, { ok: true, ...result });
       return true;

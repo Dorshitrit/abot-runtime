@@ -79,7 +79,9 @@ describe("llama.cpp embedding connection UI", () => {
     );
     expect(h.fields["embedding-url"].value).toBe("http://127.0.0.1:8080");
     h.inputEmbeddingConnectionId("dedicated-embeddings");
+    h.inputEmbeddingKey("fixture-old-server");
     h.inputEmbeddingBaseUrl("http://127.0.0.1:18082");
+    expect(h.fields["embedding-key"].value).toBe("");
     h.inputEmbeddingModel("embed-model");
     h.inputEmbeddingKey("synthetic-private-embedding-key");
     h.submit();

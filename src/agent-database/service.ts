@@ -4,6 +4,7 @@ import {
 } from "./contracts.js";
 import { queryTables } from "./queries.js";
 import { changeNotes, currentNotes } from "./notes.js";
+import { homePreferences } from "./note-preferences.js";
 import { activeTable, createTable, editTable } from "./tables.js";
 import { changeTrash, listTrash, removeExpired, RETENTION_MS } from "./trash.js";
 import { fields, identifier } from "./validation.js";
@@ -64,11 +65,23 @@ function mutate(snapshot: DatabaseSnapshot, input: Fields, timestamp: number, au
   return { result: { tableId: table.id, revision: table.revision, changed }, cleanup };
 }
 
-function project(snapshot: DatabaseSnapshot, input: unknown) {
+function notesPage(snapshot: DatabaseSnapshot, author: Author) {
+  const record = currentNotes(snapshot);
+  if (author === "user") return record;
+  const { notes, details, revision, updatedAt, updatedBy } = record;
+  return { notes, details, revision, ...(updatedAt && { updatedAt, updatedBy }) };
+}
+
+function isOwnerPreferencesQuery(input: unknown, author: Author) {
+  if (author !== "user" || !input || typeof input !== "object") return false;
+  return "kind" in input && input.kind === "preferences";
+}
+
+function project(snapshot: DatabaseSnapshot, input: unknown, author: Author) {
   const kind = input && typeof input === "object" && "kind" in input ? input.kind : undefined;
   if (kind === "notes") {
     fields(input, ["kind"]);
-    return currentNotes(snapshot);
+    return notesPage(snapshot, author);
   }
   if (kind === "trash") {
     fields(input, ["kind"]);
@@ -81,18 +94,24 @@ function project(snapshot: DatabaseSnapshot, input: unknown) {
 export function createTableService(store: SnapshotStore, now: () => number = Date.now, author: Author = "user") {
   return {
     async query(input: unknown) {
+      // Rendering Home must not invoke the table catalog's Trash cleanup.
+      if (isOwnerPreferencesQuery(input, author)) {
+        fields(input, ["kind"]);
+        return homePreferences(currentNotes(await store.read()));
+      }
       const snapshot = await store.read();
       const cutoff = new Date(now() - RETENTION_MS).toISOString();
-      if (!removeExpired(snapshot.tables, cutoff)) return project(snapshot, input);
+      if (!removeExpired(snapshot.tables, cutoff)) return project(snapshot, input, author);
       // Recheck under the writer lock instead of saving an earlier read over a concurrent edit.
       return store.transaction(current => {
         const changed = removeExpired(current.tables, cutoff);
-        return { result: project(current, input), changed, cleanup: true };
+        return { result: project(current, input, author), changed, cleanup: true };
       });
     },
     async change(raw: unknown, logicalDigest?: string): Promise<ChangeResult> {
       const input = fields(structuredClone(raw), ["requestId", "kind", "tableId", "name", "description", "columns",
-        "rows", "expectedRevision", "schemaRevision", "actions", "target", "id", "deletedAt", "notes", "details"]);
+        "rows", "expectedRevision", "schemaRevision", "actions", "target", "id", "deletedAt", "notes", "details",
+        ...(author === "user" ? ["preferences", "sharedWith"] : [])]);
       const id = identifier(input.requestId);
       const digest = author === "agent" && logicalDigest !== undefined
         ? agentDigest(logicalDigest) : digestChange(input, author);

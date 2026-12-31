@@ -70,6 +70,7 @@ export type ToolContextReference = Readonly<{
   search?: ToolSearchReference;
   unavailableOperationIds?: readonly string[];
   optional?: Readonly<{
+    requiredProfileId?: string;
     data: Record<string, unknown>;
     action?: ReferenceTextAction;
     representedWrite?: RepresentedWrite;
@@ -95,6 +96,8 @@ export type ToolControlsReference = Readonly<{
 
 /** Passive request-effective tool facts, independent of execution services. */
 export interface ToolAvailabilitySource {
+  /** Optional reference for the root answer only, scoped to one model profile. */
+  getAnswerReference?(): Promise<{ profileId: string; data: Record<string, unknown> } | undefined>;
   getControlsReference?(
     capabilityId: string, selection: Readonly<Record<string, unknown>>,
   ): Promise<ToolControlsReference | undefined>;

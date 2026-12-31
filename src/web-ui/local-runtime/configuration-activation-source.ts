@@ -9,6 +9,7 @@ import { invalidateRequestRunnerConfig } from "../../runtime/config/runner/loade
 import type { RuntimeSetupActivation } from "./runtime-setup-input.js";
 
 export type ConfigurationActivationPreparation = {
+  waitForPassivePolls?: boolean;
   prepareConfiguration(): void;
   restoreConfiguration(): void;
 };
@@ -44,6 +45,8 @@ export function withConfigurationActivationSource(
     });
     let restoreRequestRunner = () => {};
     const preparation: ConfigurationActivationPreparation = {
+      // Only staged plugin replacements enter with a reversible package change.
+      waitForPassivePolls: change !== undefined,
       prepareConfiguration() {
         change?.prepareConfiguration();
         if (runner)

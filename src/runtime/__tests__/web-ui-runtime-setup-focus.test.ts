@@ -11,7 +11,7 @@ describe("setup keyboard focus across redraws", () => {
     const container = {
       ownerDocument: document,
       contains: (element: unknown) => element === oldField,
-      closest: () => outer,
+      closest: (selector: string) => selector === ".home-workspace-content" ? outer : null,
       querySelector: vi.fn(() => newField),
     };
     const view = createSetupViewState(container);

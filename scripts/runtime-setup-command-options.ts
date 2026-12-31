@@ -1,7 +1,7 @@
 import { requireSetupPromptCacheProvider } from "./runtime-setup-prompt-cache.js";
 import { parseContextWindowTokens } from "./runtime-setup-files.js";
 import { parseProviderCredentialEnvironment } from "./runtime-setup-provider-options.js";
-import { parseCliReasoningBudget, parseSetupModelOptions, type SetupModelOptions } from "./runtime-setup-model-options.js";
+import { parseCliReasoningBudget, parseSetupExecutionPolicy, parseSetupModelOptions, type SetupModelOptions } from "./runtime-setup-model-options.js";
 
 export type SetupCommandOptions = Readonly<{
   contextWindowTokens?: number;
@@ -24,7 +24,7 @@ export function parseSetupCommandOptions(args: string[]): SetupCommandOptions & 
   let contextWindowTokens: number | undefined;
   let apiKeyEnv: string | undefined;
   let label: string | undefined;
-  const flags = ["--supports-thinking", "--reasoning-budget", "--context-window", "--api-key-env", "--prompt-cache", "--label"];
+  const flags = ["--execution-policy", "--supports-thinking", "--reasoning-budget", "--context-window", "--api-key-env", "--prompt-cache", "--label"];
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index]!;
     const flag = arg.split("=")[0]!;
@@ -45,6 +45,7 @@ export function parseSetupCommandOptions(args: string[]): SetupCommandOptions & 
         throw new Error("--prompt-cache must be true or false");
       options.promptCache = value === "true";
     }
+    if (flag === "--execution-policy") options.executionPolicy = value;
     if (flag === "--reasoning-budget") options.reasoningBudget = parseCliReasoningBudget(value);
     if (flag === "--context-window") contextWindowTokens = parseContextWindowTokens(Number(value));
     if (flag === "--api-key-env") apiKeyEnv = parseProviderCredentialEnvironment(value);
@@ -54,6 +55,7 @@ export function parseSetupCommandOptions(args: string[]): SetupCommandOptions & 
 }
 
 export function requireSetupCommandProviderOptions(provider: string, options: SetupCommandOptions): void {
+  parseSetupExecutionPolicy(options.modelOptions.executionPolicy, provider);
   requireSetupPromptCacheProvider(provider, options.modelOptions.promptCache);
   if (options.apiKeyEnv && provider !== "llamacpp")
     throw new Error("--api-key-env is supported only with --provider llamacpp");

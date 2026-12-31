@@ -53,14 +53,14 @@ describe("plugin host compatibility presentation", () => {
     expect(renderPluginPlatformNotice(undefined)).toBe("");
   });
 
-  test("shows the host limitation in installed cards and tools while preserving editable selection", async () => {
+  test("shows the host limitation in the list and detailed view while preserving editable selection", async () => {
     const harness = pluginCapabilityHarness({
       snapshot: incompatibleSnapshot(),
     });
     await harness.manager.load();
-    expect(
-      harness.root.innerHTML.match(/data-plugin-platform="win32"/gu),
-    ).toHaveLength(2);
+    expect(harness.root.innerHTML).toContain("<small>Unavailable on this host</small>");
+    expect(harness.root.innerHTML).toContain('data-plugin-platform="win32"');
+    expect(harness.root.innerHTML).toContain("This plugin supports Linux Runtime");
     expect(harness.snapshot.plugins[0]!.pluginEnabled).toBe(true);
     harness.openTools();
     expect(harness.capabilityControl("read_file").checked).toBe(true);

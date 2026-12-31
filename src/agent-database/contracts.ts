@@ -63,9 +63,18 @@ export interface ChangeReceipt {
   result: ChangeResult;
 }
 
+export interface AgentPreferences {
+  firstName?: string;
+  preferredLanguage?: string;
+  timeZone?: string;
+  responseStyle?: "concise" | "detailed" | "step_by_step" | "technical";
+}
+
 export interface AgentNotes extends Partial<TableEdit> {
   notes: string;
   details: string;
+  preferences?: AgentPreferences;
+  sharedWith?: string[];
   revision: number;
 }
 

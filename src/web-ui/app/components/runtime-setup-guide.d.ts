@@ -1,6 +1,8 @@
 import type { createRuntimeWebClient } from "../services/runtime-web-client.js";
 import type { ChatgptAccountRequests } from "../services/runtime-web-client/chatgpt-accounts.js";
 import type { ManagedLlamaClient, ManagedLlamaServerClient } from "../services/runtime-web-client/managed-llama.js";
+import type { TableRequests } from "../services/runtime-web-client/tables.js";
+import type { RequestExecutionPolicyId } from "../../../shared/request-execution-policy.js";
 import type { ModelReasoningBudget } from "../../../shared/model-reasoning.js";
 import type { SetupEmbeddingInput } from "../../local-runtime/setup-embedding-input.js";
 
@@ -29,10 +31,15 @@ export type RuntimeSetupSnapshot = Readonly<{
   message?: string;
   defaultContextWindowTokens: number;
   editableConnection?: { revision: string };
+  recoveryTablesAccess?: "disabled";
   existingModel?: {
+    profileId?: string;
     provider: "openai" | "openai-chatgpt" | "ollama" | "llamacpp" | "anthropic";
     accountRef?: string;
     model: string;
+    executionPolicy?: RequestExecutionPolicyId;
+    effectiveExecutionPolicy?: RequestExecutionPolicyId;
+    tablesAccess?: "enabled" | "disabled";
     contextWindowTokens?: number;
     supportsThinking?: boolean;
     promptCache?: boolean;
@@ -46,6 +53,8 @@ export type RuntimeSetupInput = {
   managedLlamaRevision?: string;
   provider: "openai" | "openai-chatgpt" | "ollama" | "llamacpp" | "anthropic";
   model: string;
+  executionPolicy?: RequestExecutionPolicyId;
+  tablesAccess?: "enabled" | "disabled" | "default";
   contextWindowTokens?: number;
   supportsThinking?: boolean;
   promptCache?: boolean;
@@ -65,6 +74,7 @@ export type RuntimeSetupResponse = {
 export interface RuntimeSetupGuideDependencies {
   readonly container: HTMLElement;
   readonly chatgptClient?: ChatgptAccountRequests;
+  readonly tablesClient?: Pick<TableRequests, "supportsTables" | "getTableAccess" | "setTableAccess" | "queryTables" | "changeTables">;
   readonly managedLlamaClient?: ManagedLlamaClient & Partial<ManagedLlamaServerClient>;
   readonly conversationRegion: HTMLElement;
   readonly inspectConnection?: (input: Record<string, unknown>) => Promise<{ connection: { models: readonly string[] } }>;

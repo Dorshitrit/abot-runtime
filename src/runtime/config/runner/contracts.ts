@@ -18,6 +18,8 @@ export type RequestStepConfig = {
   timeoutMs: number;
   /** Present only when inheriting a provider-sensitive runner default. */
   providerTimeoutsMs?: Readonly<Record<string, number>>;
+  /** Inherited decision limits, available only while full reasoning makes progress. */
+  reasoningTimeoutsMs?: Readonly<Record<string, number>>;
   instructionBlocks?: readonly RequestStepInstructionBlock[];
 };
 

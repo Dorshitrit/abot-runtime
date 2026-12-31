@@ -3,6 +3,7 @@ export function createNotificationPresence({
   getSessionId,
   getWorkspace,
   getAgentId = () => "",
+  isSessionCovered = () => false,
   isConnected,
   send,
   documentRoot = document,
@@ -16,8 +17,9 @@ export function createNotificationPresence({
   function hasActiveConversation(workspace, agentId, sessionId) {
     if (documentRoot.visibilityState !== "visible") return false;
     if (!documentRoot.hasFocus()) return false;
-    if (workspace === "home") return Boolean(agentId);
+    if (agentId) return true;
     if (workspace !== "chat") return false;
+    if (isSessionCovered()) return false;
     return Boolean(sessionId);
   }
   function publish(force = false, leaving = false) {
@@ -30,7 +32,7 @@ export function createNotificationPresence({
     const environment = getEnvironmentId();
     if (!environment) return;
     const workspace = getWorkspace();
-    const agentId = workspace === "home" ? getAgentId() : "";
+    const agentId = getAgentId();
     const sessionId = agentId ? "" : getSessionId() || "";
     const payload = {
       type: "notification_presence",

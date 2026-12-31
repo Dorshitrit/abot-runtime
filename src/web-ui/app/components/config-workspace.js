@@ -35,6 +35,7 @@ export function createConfigWorkspace({
   pluginManagement,
   getOperationsSummary,
   onAddModel,
+  onOpenMemorySetup,
   onChatgptAccounts,
   onProviderAction,
   onRemoveModel,
@@ -99,6 +100,7 @@ export function createConfigWorkspace({
   });
 
   const workspaceView = createConfigWorkspaceView({
+    embeddingUsage: memorySetup?.usageLabels,
     toolSandboxClient,
     modelPluginViewState,
     onModelEditorOpen: () => parameterPreview.refreshOnOpen(),
@@ -201,6 +203,7 @@ export function createConfigWorkspace({
     refreshParameterPreview: parameterPreview.refresh,
     modelPluginViewState,
     onAddModel,
+    onOpenMemorySetup,
     onChatgptAccounts,
     onProviderAction,
     onRemoveModel,
@@ -233,6 +236,7 @@ export function createConfigWorkspace({
   return {
     activeCategory: () => state.activeCategory,
     syncSummary: workspaceView.syncDashboardSummary,
+    syncEmbeddingUsage: workspaceView.syncEmbeddingUsage,
     setActive: calibrationDisclosure.setActive,
     setWorkspace: (workspace) => {
       const category = configurationCategoryForWorkspace(workspace);

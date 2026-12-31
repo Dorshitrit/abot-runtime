@@ -1,4 +1,5 @@
 import { escapeHtml } from "../../lib/text-format.js";
+import { renderViewTabs } from "../view-tabs.js";
 import { canCheckMacPermissions, canCheckNativePermissions, permissionsMatchConnection, permissionsMatchNativeOwner } from "./macos-permission-scopes.js";
 
 export function hasNativePermissionSurface(snapshot) {
@@ -30,19 +31,39 @@ function permissionStatusLabel(status) {
   if (status === "required") return "Required";
   return "Not checked";
 }
-function permissionRow(label, permission, status, selector, disabled) {
+function requestFeedback(receipt, label, status) {
+  if (status === "granted") return `<p role="status">${label} granted.</p>`;
+  const app = receipt.scope === "companion" ? "the companion’s “node” process" : "Terminal or the app that started ABot";
+  return `<p role="status">${label} is still required. In System Settings → Privacy &amp; Security → ${label}, enable ${app}, then choose Check again.</p>`;
+}
+function permissionAction(label, permission, status, selector, disabled) {
+  if (status !== "required") return "";
+  return `<button type="button" data-${selector}-permission-request="${permission}" ${disabled ? "disabled" : ""}>Allow ${label}</button>`;
+}
+function permissionRow(label, permission, receipt, selector, disabled) {
+  const status = permission === "screen_recording" ? receipt?.permissions.screenRecording : receipt?.permissions.accessibility;
   return `<div class="system-host-permission-row"><strong>${label}</strong>
     <span class="system-host-permission-state" data-granted="${status === "granted"}">${permissionStatusLabel(status)}</span>
-    ${status === "required" ? `<button type="button" data-${selector}-permission-request="${permission}" ${disabled ? "disabled" : ""}>Allow ${label}</button>` : ""}</div>`;
+    ${permissionAction(label, permission, status, selector, disabled)}
+    ${receipt?.requestedPermission === permission ? requestFeedback(receipt, label, status) : ""}</div>`;
+}
+function renderPermissionHelp(receipt, permissionHelp) {
+  if (!receipt) return "";
+  const showPath = receipt.requestedPermission && permissionSummary(receipt) !== "granted";
+  return `<details class="system-host-permission-info" ${showPath ? "open" : ""}>
+      <summary>Which app should I allow?</summary>
+      <code class="system-host-permission-path" dir="ltr">${escapeHtml(receipt.executablePath)}</code>
+      <p class="system-host-note">${permissionHelp}${receipt.restartMayBeRequired ? " You may need to restart the app for changes to take effect." : ""}</p>
+    </details>`;
 }
 function renderPermissionRoute({ title, description, selector, available, receipt, identity, permissionHelp, error, disabled }) {
   return `<section class="system-host-permission-route" data-permission-route="${selector}">
     <div class="system-host-permission-heading"><h4>${title}</h4>
       ${available ? `<button type="button" data-${selector}-permissions-check ${disabled ? "disabled" : ""}>${receipt ? "Check again" : "Check permissions"}</button>` : ""}</div>
     <p class="system-host-note">${escapeHtml(description)}</p>
-    ${available ? permissionRow("Screen Recording", "screen_recording", receipt?.permissions.screenRecording, selector, disabled) + permissionRow("Accessibility", "accessibility", receipt?.permissions.accessibility, selector, disabled) : ""}
+    ${available ? permissionRow("Screen Recording", "screen_recording", receipt, selector, disabled) + permissionRow("Accessibility", "accessibility", receipt, selector, disabled) : ""}
     ${identity ? `<p class="system-host-note">${identity}</p>` : ""}
-    ${receipt ? `<code class="system-host-permission-path" dir="ltr">${escapeHtml(receipt.executablePath)}</code><p class="system-host-note">${permissionHelp} After changing access, choose Check again.${receipt.restartMayBeRequired ? " macOS may require a restart before the new access takes effect; finish setup before starting a conversation." : ""}</p>` : ""}
+    ${renderPermissionHelp(receipt, permissionHelp)}
     ${error ? `<p role="alert" class="error-text">${escapeHtml(error)}</p>` : ""}
   </section>`;
 }
@@ -53,33 +74,56 @@ function nativeUnavailableDescription(native) {
   if (native.reason === "runtime_not_started") return "Start the selected Runtime, then refresh Computer access to prepare SYSTEM permissions.";
   return "The selected Runtime cannot report its permission identity. Update or reconnect it, then refresh Computer access.";
 }
-export function renderMacPermissionPreparation({ snapshot, macPermissions, macPermissionError, nativeMacPermissions, nativeMacPermissionError, busy, statusUnavailable }) {
+function renderNativePermissionPanel(native, nativeAvailable, nativeReceipt, nativeMacPermissionError, disabled) {
+  return renderPermissionRoute({
+    title: "Direct commands", selector: "native-mac", available: nativeAvailable, receipt: nativeReceipt,
+    description: nativeAvailable ? "Allow Terminal or the app that started ABot to run SYSTEM commands." : nativeUnavailableDescription(native),
+    identity: nativeAvailable ? `Runtime computer: <strong>${escapeHtml(native.computerName)}</strong> · Environment: <strong>${escapeHtml(native.environmentId)}</strong>` : "",
+    permissionHelp: "This is the Runtime process. macOS may list the app that started it instead.",
+    error: nativeMacPermissionError, disabled,
+  });
+}
+function renderCompanionPermissionPanel(snapshot, companionReceipt, macPermissionError, disabled) {
+  const companionAvailable = canCheckMacPermissions(snapshot);
+  return renderPermissionRoute({
+    title: "Desktop tools", selector: "mac", available: companionAvailable, receipt: companionReceipt,
+    description: companionAvailable ? "Companion needs access to capture the screen and control apps." : "Connect or update the Mac companion to check its permissions here.",
+    identity: `Companion computer: <strong>${escapeHtml(snapshot.identity.name || "Connected Mac")}</strong>`,
+    permissionHelp: "macOS may list several apps named “node”. Match this exact path.",
+    error: macPermissionError, disabled,
+  });
+}
+function renderMacPermissionPanels(macTabsId, nativeAvailable, nativePanel, companionPanel) {
+  if (!nativePanel) return companionPanel;
+  if (!companionPanel) return nativePanel;
+  return renderViewTabs({
+    id: macTabsId, label: "Mac permission settings",
+    active: nativeAvailable ? "runtime" : "companion",
+    items: [
+      { id: "runtime", label: "Runtime", content: nativePanel },
+      { id: "companion", label: "Companion", content: companionPanel },
+    ],
+  });
+}
+export function renderMacPermissionPreparation({ macTabsId, snapshot, macPermissions, macPermissionError, nativeMacPermissions, nativeMacPermissionError, busy, statusUnavailable }) {
   const showNative = hasNativePermissionSurface(snapshot);
   const showCompanion = snapshot?.identity?.os === "macos" && snapshot.paired;
   if (!showNative && !showCompanion) return "";
   const native = snapshot.nativePermissions;
   const nativeAvailable = canCheckNativePermissions(snapshot, native?.environmentId);
   const nativeReceipt = permissionsMatchNativeOwner(nativeMacPermissions, snapshot, native?.environmentId) ? nativeMacPermissions : null;
-  const companionAvailable = canCheckMacPermissions(snapshot);
   const companionReceipt = permissionsMatchConnection(macPermissions, snapshot) ? macPermissions : null;
   const disabled = busy || statusUnavailable;
+  const nativePanel = showNative
+    ? renderNativePermissionPanel(native, nativeAvailable, nativeReceipt, nativeMacPermissionError, disabled) : "";
+  const companionPanel = showCompanion
+    ? renderCompanionPermissionPanel(snapshot, companionReceipt, macPermissionError, disabled) : "";
+  const both = showNative && showCompanion;
+  const content = renderMacPermissionPanels(macTabsId, nativeAvailable, nativePanel, companionPanel);
   return `<section class="system-host-permissions" data-system-host-mac-permissions aria-label="macOS permission preparation">
-    <h3>Prepare Mac permissions before a conversation</h3>
-    <p class="system-host-note">SYSTEM and the companion can run under different apps or on different computers. Check each route you use. Checks do not capture content or start Spark; Allow buttons explicitly request access.</p>
-    ${showNative ? renderPermissionRoute({
-      title: "SYSTEM · ABot Runtime", selector: "native-mac", available: nativeAvailable, receipt: nativeReceipt,
-      description: nativeAvailable ? "Direct SYSTEM commands use the selected Runtime’s permissions. Allow Terminal or the application shown by macOS. If asked to reopen it, do so before starting a conversation, then check again." : nativeUnavailableDescription(native),
-      identity: nativeAvailable ? `Runtime computer: <strong>${escapeHtml(native.computerName)}</strong> · Environment: <strong>${escapeHtml(native.environmentId)}</strong>` : "",
-      permissionHelp: "This path identifies the Runtime process; macOS may assign its permissions to Terminal or the application that started it.",
-      error: nativeMacPermissionError, disabled,
-    }) : ""}
-    ${showCompanion ? renderPermissionRoute({
-      title: "Computer tools · ABot companion", selector: "mac", available: companionAvailable, receipt: companionReceipt,
-      description: companionAvailable ? "Screen capture and computer control through the connected companion. Spark collection is controlled separately." : "Connect or update the Mac companion to check its permissions here.",
-      identity: `Companion computer: <strong>${escapeHtml(snapshot.identity.name || "Connected Mac")}</strong>`,
-      permissionHelp: "macOS may label the companion “node”. Match this exact path in System Settings → Privacy &amp; Security.",
-      error: macPermissionError, disabled,
-    }) : ""}
-    <p class="system-host-note">These checks cover Screen Recording and Accessibility. Access to protected folders and automation of individual apps can require additional approval.</p>
+    <h3>Mac permissions</h3>
+    <p class="system-host-note">${both ? "Each app needs its own approval. " : ""}Checks won’t capture your screen or start Spark.</p>
+    ${content}
+    <p class="system-host-note">Protected folders and individual apps may require additional approval.</p>
   </section>`;
 }

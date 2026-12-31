@@ -1,6 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
 import type { ToolExecutionContext } from "../../capabilities/tool-types.js";
 import { createSchedulingToolModule } from "../capabilities/scheduling/tool-module.js";
+import { captureRequestTemporalContext, projectRequestClock } from "../context/request-temporal-context.js";
 import type { RuntimeConfig } from "../ports.js";
 import type {
   SchedulerJob,
@@ -136,6 +137,19 @@ const createParams = {
 };
 
 describe("native scheduling tool binding", () => {
+  test("uses the bound zone for new timers and respects an explicit calendar zone", async () => {
+    const { module, context, authorize, service } = createFixture();
+    const state = { register: vi.fn(), read: vi.fn() };
+    const clock = captureRequestTemporalContext({ timeZone: "America/New_York", instant: new Date("2026-11-01T06:15:00Z") });
+    expect(projectRequestClock(clock, "Asia/Kathmandu", state).currentDateTime).toContain("2026-11-01 12:00:00");
+    await authorize("create");
+    const withZone = { ...context, requestState: state };
+    const timer = { action: "create", title: "Timer", prompt: "Remind me.", scheduleKind: "timer", delayMs: 60_000 };
+    await module.implementation(timer, withZone);
+    await module.implementation(createParams, withZone);
+    expect(service.create.mock.calls.map(([job]) => job.timeZone)).toEqual(["Asia/Kathmandu", "Asia/Jerusalem"]);
+  });
+
   test("binds creation to the current request session, selected model and mode without accepting a permission override", async () => {
     const { module, service, context, ready, authorize } = createFixture();
     await authorize("create", "ask");

@@ -1,21 +1,8 @@
-function calibrationExpansionTarget(state, details) {
-  const sectionKey = details?.dataset?.calibrationSectionKey;
-  if (sectionKey)
-    return { key: sectionKey, expanded: state.expandedCalibrationSections };
-  const profileKey = details?.dataset?.calibrationKey;
-  if (profileKey)
-    return { key: profileKey, expanded: state.expandedCalibrationKeys };
-  return null;
-}
-
 export function rememberCalibrationDisclosure(state, details) {
-  const target = calibrationExpansionTarget(state, details);
-  if (!target) return;
-  if (details.open) {
-    target.expanded.add(target.key);
-    return;
-  }
-  target.expanded.delete(target.key);
+  const key = details?.dataset?.calibrationKey;
+  if (!key) return;
+  if (details.open) state.expandedCalibrationKeys.add(key);
+  else state.expandedCalibrationKeys.delete(key);
 }
 
 export function createConfigCalibrationDisclosure({ state, root }) {
@@ -27,10 +14,7 @@ export function createConfigCalibrationDisclosure({ state, root }) {
     if (!enteringConfig) return;
 
     state.expandedCalibrationKeys.clear();
-    state.expandedCalibrationSections.clear();
-    for (const details of root.querySelectorAll(
-      "details[data-calibration-key], details[data-calibration-section-key]",
-    )) {
+    for (const details of root.querySelectorAll("details[data-calibration-key]")) {
       details.open = false;
     }
   }

@@ -57,6 +57,7 @@ test.each(["ollama", "llamacpp", "openai-chatgpt"])("an existing %s connection n
     providers: [{ id: "openai", type, label: "Test connection", requiresApiKey: false, credentialConfigured: true }],
   }) });
   await h.wizard.open({ providerId: "openai" });
+  if (type !== "openai-chatgpt") h.chooseRoute("execution-agent-v1");
   expect(h.field("reasoning-summary")).toBeNull();
 });
 
@@ -67,6 +68,7 @@ test("provider navigation retains the draft choice but excludes it from local re
   h.click("back");
   h.choose("existing:local");
   h.click("next");
+  h.chooseRoute("execution-agent-v1");
   expect(h.field("reasoning-summary")).toBeNull();
   h.click("back");
   h.choose("existing:cloud");
@@ -75,6 +77,7 @@ test("provider navigation retains the draft choice but excludes it from local re
   h.click("back");
   h.choose("existing:local");
   h.click("next");
+  h.chooseRoute("execution-agent-v1");
   h.input("model-id", "local-model");
   h.click("next");
   h.click("finish");

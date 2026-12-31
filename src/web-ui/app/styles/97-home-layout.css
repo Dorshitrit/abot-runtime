@@ -4,6 +4,7 @@
   --home-inset: 22px;
   --home-radius: 17px;
   --home-top: 0px;
+  --home-greeting-height: clamp(145px, 21.5dvh, 240px);
   --workspace-content-width: 1040px;
   --workspace-page-gutter: clamp(24px, 3.8vw, 74px);
   background: var(--bg);
@@ -36,9 +37,10 @@
 @media (min-width: 796px) {
   .home-workspace:not(.home-setup-active) .home-workspace-content {
     --sky-height: clamp(216px, 35.75dvh, 400px);
+    --sky-fade: var(--sky-height);
     --sky-wash: color-mix(in srgb, var(--accent) 32%, transparent);
     background-image:
-      linear-gradient(transparent calc(var(--sky-height) * .4), var(--bg) var(--sky-height)),
+      linear-gradient(transparent calc(var(--sky-fade) * .4), var(--bg) var(--sky-fade)),
       linear-gradient(90deg, color-mix(in srgb, var(--bg) 12%, transparent),
         color-mix(in srgb, var(--bg) 36%, transparent) 34%, transparent 78%),
       linear-gradient(var(--sky-wash), var(--sky-wash)), url("/home-mountains.jpg");
@@ -47,6 +49,8 @@
     background-position: center top, center top, center top, center calc(var(--sky-height) * .33 - max((100vw - var(--workspace-rail-width)) * .137, var(--sky-height) * .46));
     background-attachment: local;
     background-repeat: no-repeat;
+    /* Fade behind Recent's controls without moving the panoramic image. */
+    &:has(> .home-overview:not([hidden])) { --sky-fade: calc(var(--home-greeting-height) + 48px); }
   }
   .home-workspace-content > .home-hero { margin-bottom: calc(-1 * var(--home-gap)); }
   /* Keep the previews anchored above the composer, even with a short Recent
@@ -121,7 +125,18 @@
   .home-workspace-panel .home-workspace-body { gap: 7px; padding-block: 0 var(--home-bottom); }
 }
 
-/* A first launch replaces the dashboard. Leave the wizard as the single form. */
+/* Center short steps in Home's scroll area. Auto margins collapse for tall forms. */
+.home-setup-active .home-workspace-body {
+  padding-block: 0;
+}
+.home-setup-active .home-workspace-content {
+  display: flex;
+  padding-block: clamp(16px, 3dvh, 36px);
+}
+.home-setup-host {
+  margin-block: auto;
+}
+
 .home-setup-host .runtime-setup-panel {
   width: min(850px, 100%);
   align-self: center;

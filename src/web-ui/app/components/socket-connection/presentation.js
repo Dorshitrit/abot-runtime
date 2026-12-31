@@ -43,7 +43,8 @@ export function dialogIntro(step, session) {
       if (!session.status?.source) return binding;
       return binding + " Replacing this connection may delete its private signing key, even if the new connection cannot be confirmed. A consumed enrollment file cannot restore that key; returning to the previous server may require a new registration by its operator.";
     }
-    case "import": return "Set up ABot Socket on your server first. Import the runtime-connection.json it creates, or enter its connection details, to connect this Runtime. Pair your phone separately with the same server.";
+    case "offer": return "Continue a chat, share files or review tool requests from your iPhone while ABot runs on this computer.";
+    case "import": return "Set up ABot Socket on your server to get a connection file.";
     default: return connectionLabel(session.status);
   }
 }

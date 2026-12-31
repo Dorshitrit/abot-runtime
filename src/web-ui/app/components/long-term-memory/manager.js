@@ -4,6 +4,8 @@ import {
   readMemoryEditorInput,
   renderMemoryRecordEditor,
 } from "./record-editor.js";
+import { mountMemoryDialog } from "./memory-dialog.js";
+import { memoryActionButton } from "./action-button.js";
 import { renderMemoryIcon } from "./icons.js";
 import { renderMemoryRecordList } from "./record-list.js";
 import {
@@ -13,12 +15,12 @@ import {
 
 export function createLongTermMemoryManager({
   actions,
+  onStatusChange = () => {},
   getEnvironmentId = () => "",
   confirmDelete = (message) => confirmDialog(message, { title: "Delete memory", confirmLabel: "Delete memory", tone: "danger" }),
 }) {
   let root = null;
   let view = null;
-  let focusedEditor = "";
 
   function mount(nextRoot) {
     if (root === nextRoot) return;
@@ -26,21 +28,20 @@ export function createLongTermMemoryManager({
     root = nextRoot;
     root?.addEventListener("click", handleClick);
     root?.addEventListener("submit", handleSubmit);
-    root?.addEventListener("keydown", handleKeydown);
     render(actions.snapshot());
   }
 
   function unbind() {
     root?.removeEventListener("click", handleClick);
     root?.removeEventListener("submit", handleSubmit);
-    root?.removeEventListener("keydown", handleKeydown);
   }
 
   function render(snapshot) {
     view = createMemoryManagerView(snapshot);
     if (!root) return;
     root.innerHTML = managerMarkup(view);
-    focusEditorWhenOpened();
+    onStatusChange(view.status);
+    mountMemoryDialog(root, actions.cancelEdit);
   }
 
   function handleClick(event) {
@@ -55,7 +56,6 @@ export function createLongTermMemoryManager({
     if (action === "refresh") void actions.refresh();
     if (action === "create") actions.beginCreate();
     if (action === "edit") actions.beginEdit(recordId);
-    if (action === "cancel-edit") actions.cancelEdit();
     if (action === "clear-search") void actions.search("");
     if (action === "toggle-origin")
       void actions.setOriginFilter(view.originFilter ? "" : "passive_observation");
@@ -74,12 +74,6 @@ export function createLongTermMemoryManager({
     if (!event.target.matches("[data-memory-editor]")) return;
     const input = readMemoryEditorInput(root);
     if (input) void actions.save(input);
-  }
-
-  function handleKeydown(event) {
-    if (event.key !== "Escape" || event.defaultPrevented || !view?.editor || view.mutation) return;
-    event.preventDefault();
-    actions.cancelEdit();
   }
 
   async function confirmAndDelete(recordId) {
@@ -103,23 +97,7 @@ export function createLongTermMemoryManager({
     const expanded = record.classList.toggle("expanded");
     const label = expanded ? "Collapse memory" : "Expand memory";
     button.setAttribute("aria-expanded", String(expanded));
-    button.setAttribute("aria-label", label);
     button.setAttribute("title", label);
-  }
-
-  function focusEditorWhenOpened() {
-    const editorKey = view?.editor
-      ? `${view.editor.mode}:${view.editor.recordId}`
-      : "";
-    if (!editorKey) {
-      focusedEditor = "";
-      return;
-    }
-    if (editorKey === focusedEditor) return;
-    focusedEditor = editorKey;
-    queueMicrotask(() =>
-      root?.querySelector("[data-memory-editor-content]")?.focus(),
-    );
   }
 
   return Object.freeze({
@@ -136,57 +114,47 @@ export function createLongTermMemoryManager({
       record.scrollIntoView({ block: "center" });
       return true;
     },
-    focus: () => root?.querySelector(".memory-management-heading h4")?.scrollIntoView({ block: "start" }),
+    focus: () => root?.querySelector(".memory-management-toolbar")?.scrollIntoView({ block: "start" }),
   });
 }
 
 function managerMarkup(view) {
+  const feedback = feedbackMarkup(view);
   return `
-    <section class="memory-management-card" aria-busy="${view.loading || view.mutation ? "true" : "false"}">
-      <div class="memory-management-heading">
-        <div>
-          <h4>Stored memories</h4>
-          <p>Review and control the information ABot can recall across conversations.</p>
-        </div>
-        <span class="memory-status ${escapeAttribute(view.status.tone)}">${escapeHtml(view.status.label)}</span>
-      </div>
+    <section class="memory-management-card" aria-label="Stored memories" aria-busy="${view.busy}">
       ${availabilityMarkup(view)}
       <div class="memory-management-toolbar">
-        <button class="memory-origin-filter" type="button" data-memory-management-action="toggle-origin" aria-pressed="${!view.query && view.originFilter === "passive_observation"}" ${view.query ? "disabled title=\"Activity filter is paused during semantic search\"" : ""}>Computer activity${view.query && view.originFilter ? " (paused)" : ""}</button>
-        <form class="memory-search" role="search" data-memory-search-form>
-          <label class="sr-only" for="memoryManagementSearch">Search stored memories</label>
-          <div class="memory-search-shell">
-            <span class="memory-search-icon">${renderMemoryIcon("search")}</span>
-            <input
-              id="memoryManagementSearch"
-              data-memory-search-input
-              type="search"
-              value="${escapeAttribute(view.query)}"
-              placeholder="Search memories by meaning"
-              autocomplete="off"
-              ${!view.canWrite || view.busy ? "disabled" : ""}
-            />
-            <button class="memory-search-submit" type="submit" ${!view.canWrite || view.busy ? "disabled" : ""}>Search</button>
-          </div>
-          ${view.query ? `<button class="memory-clear-search" type="button" data-memory-management-action="clear-search" ${view.busy ? "disabled" : ""}>Clear</button>` : ""}
-        </form>
-        <div class="memory-management-primary-actions">
-          <button class="memory-icon-button" type="button" data-memory-management-action="refresh" aria-label="Refresh memories" title="Refresh memories" ${view.busy ? "disabled" : ""}>${renderMemoryIcon("refresh")}</button>
-          <button class="primary-button memory-add-button" type="button" data-memory-management-action="create" ${!view.canWrite || view.mutation ? "disabled" : ""}>${renderMemoryIcon("add")}<span>Add memory</span></button>
-        </div>
+        ${searchMarkup(view)}
+        <button class="memory-origin-filter" type="button" data-memory-management-action="toggle-origin"
+          aria-pressed="${!view.query && view.originFilter === "passive_observation"}"
+          ${view.query ? 'disabled title="Activity filter is paused during semantic search"' : ""}>
+          ${renderMemoryIcon("computer")}Computer activity${view.query && view.originFilter ? " (paused)" : ""}
+        </button>
+        <button class="primary-button memory-add-button" type="button" data-memory-management-action="create"
+          ${!view.canWrite || view.mutation ? "disabled" : ""}>${renderMemoryIcon("add")}Add memory</button>
       </div>
-      ${feedbackMarkup(view)}
-      ${detachedEditorMarkup(view)}
+      ${view.editor ? renderMemoryRecordEditor(view, feedback) : feedback}
       ${renderMemoryRecordList(view)}
       ${paginationMarkup(view)}
     </section>
   `;
 }
 
-function detachedEditorMarkup(view) {
-  const editorBelongsInList =
-    view.editor?.mode === "edit" && Boolean(view.editorRecord);
-  return editorBelongsInList ? "" : renderMemoryRecordEditor(view);
+function searchMarkup(view) {
+  const disabled = !view.canWrite || view.busy;
+  const clear = view.query
+    ? memoryActionButton("clear-search", "close", "Clear search", { disabled: view.busy })
+    : "";
+  return `<form class="memory-search" role="search" data-memory-search-form>
+    <label class="sr-only" for="memoryManagementSearch">Search stored memories</label>
+    ${renderMemoryIcon("search")}
+    <input id="memoryManagementSearch" data-memory-search-input type="search"
+      value="${escapeAttribute(view.query)}" placeholder="Search memories by meaning"
+      autocomplete="off" ${disabled ? "disabled" : ""} />
+    ${clear}
+    <button class="memory-icon-button" type="submit" aria-label="Search" title="Search"
+      ${disabled ? "disabled" : ""}>${renderMemoryIcon("submit")}</button>
+  </form>`;
 }
 
 function availabilityMarkup(view) {
@@ -209,13 +177,15 @@ function feedbackMarkup(view) {
 }
 
 function paginationMarkup(view) {
-  return `
-    <div class="memory-pagination" aria-label="Memory pages">
-      <span>${escapeHtml(view.pageLabel)}</span>
-      <div>
-        <button type="button" data-memory-management-action="previous-page" ${!view.hasPreviousPage || view.busy ? "disabled" : ""}>Previous</button>
-        <button type="button" data-memory-management-action="next-page" ${!view.hasNextPage || view.busy ? "disabled" : ""}>Next</button>
-      </div>
-    </div>
-  `;
+  const previous = memoryActionButton("previous-page", "previous", "Previous page", {
+    disabled: !view.hasPreviousPage || view.busy,
+  });
+  const next = memoryActionButton("next-page", "next", "Next page", {
+    disabled: !view.hasNextPage || view.busy,
+  });
+  return `<div class="memory-pagination" aria-label="Memory pages">
+    <span>${escapeHtml(view.pageLabel)}</span>
+    ${view.hasPreviousPage || view.hasNextPage ? previous + next : ""}
+    ${memoryActionButton("refresh", "refresh", "Refresh memories", { disabled: view.busy })}
+  </div>`;
 }

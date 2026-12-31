@@ -25,10 +25,12 @@ export function configuredProviderConnections(runtime, models) {
       const value = field === "accountRef" ? item.settings?.accountRef : item[field];
       settings[field] = typeof value === "string" ? value : "";
     }
+    const linkedProfiles = embeddings.filter(([, profile]) => profile?.provider === id);
     return {
       id, type, settings, expectedRevision: runtime.revision,
       modelIds: models.filter((model) => model.registered !== false && model.config?.provider === id).map((model) => model.id),
-      embeddingIds: embeddings.filter(([, profile]) => profile?.provider === id).map(([key]) => key),
+      embeddingIds: linkedProfiles.map(([key]) => key),
+      embeddingLabels: linkedProfiles.map(([key, profile]) => textOf(profile.label) || key),
     };
   });
 }
@@ -36,6 +38,6 @@ export function configuredProviderConnections(runtime, models) {
 export function providerUsage(connection) {
   const kinds = [];
   if (connection.modelIds.length) kinds.push(`model profiles (${connection.modelIds.join(", ")})`);
-  if (connection.embeddingIds.length) kinds.push(`embedding profiles (${connection.embeddingIds.join(", ")})`);
+  if (connection.embeddingIds.length) kinds.push(`embedding profiles (${(connection.embeddingLabels || connection.embeddingIds).join(", ")})`);
   return kinds.join(" and ");
 }

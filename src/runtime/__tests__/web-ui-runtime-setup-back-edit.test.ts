@@ -52,6 +52,7 @@ describe("editing an unfinished onboarding connection", () => {
     await harness.open();
     harness.changeProvider("ollama");
     harness.submit();
+    harness.chooseRoute("execution-agent-v1");
     harness.inputModel("chat-before");
     harness.submit();
     await harness.ready();
@@ -67,6 +68,7 @@ describe("editing an unfinished onboarding connection", () => {
     expect(saveSetup).toHaveBeenCalledTimes(2);
     expect(saveSetup.mock.calls[1][0]).toEqual({
       provider: "ollama",
+      executionPolicy: "execution-agent-v1",
       model: "chat-before",
       contextWindowTokens: 32768,
       baseUrl: "http://192.0.2.10:11434",
@@ -100,10 +102,13 @@ describe("editing an unfinished onboarding connection", () => {
       saveSetup,
     });
     await harness.open();
+    expect(harness.container.innerHTML).toContain('value="supervisor-worker-v1" checked');
+    expect(harness.submitAction.disabled).toBe(false);
     harness.inputModel("chat-after");
     harness.inputContextWindow("65536");
     harness.submit();
     await harness.ready();
+    expect(saveSetup.mock.calls[0][0]).not.toHaveProperty("executionPolicy");
     expect(saveSetup.mock.calls[0][0]).toMatchObject({
       model: "chat-after",
       contextWindowTokens: 65536,

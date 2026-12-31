@@ -62,6 +62,63 @@ function createNotes() {
   return { kind: "create", requestId: randomUUID(), name: "Notes", columns: [{ name: "Note", type: "text" }] };
 }
 
+test("Home reads only greeting fields, even with access off, and options never expose the notes", async () => {
+  const { client, post, restart } = await tablesFixture();
+  const preferences = { firstName: "Sam", preferredLanguage: "de", timeZone: "Europe/Berlin", responseStyle: "technical" };
+  await client.changeTables({ kind: "notes", requestId: randomUUID(), expectedRevision: 0, preferences,
+    sharedWith: ["other"], notes: "private summary", details: "personal notes" });
+  await restart();
+  expect(await client.queryTables({ kind: "preferences" })).toEqual({
+    preferences: { firstName: "Sam", preferredLanguage: "de", timeZone: "Europe/Berlin" },
+  });
+  expect(await client.queryTables({ kind: "preferences" }, "prod")).toEqual({ preferences: {} });
+  expect(await client.queryTables({ kind: "personalization-options" })).toEqual({
+    supervisors: [], serverTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  });
+  expect((await post("query?environment=dev", JSON.stringify({ kind: "personalization-options", path: "x" }))).status)
+    .toBe(400);
+  expect(await client.queryTables({ kind: "notes" })).toMatchObject({ preferences, notes: "private summary" });
+});
+
+test("a private save cannot cross a concurrent grant or a disable/enable cycle", async () => {
+  const { client } = await tablesFixture();
+  const draft = { kind: "notes", expectedRevision: 0, privateAtRevision: 0,
+    preferences: { firstName: "Private" }, requestId: randomUUID() };
+  await client.setTableAccess(true, 0);
+  await expect(client.changeTables(draft)).rejects.toMatchObject({ status: 409 });
+  await client.setTableAccess(false, 1);
+  await expect(client.changeTables(draft)).rejects.toMatchObject({ status: 409 });
+  expect(await client.queryTables({ kind: "preferences" })).toEqual({ preferences: {} });
+  await client.changeTables({ ...draft, privateAtRevision: 2 });
+  expect(await client.queryTables({ kind: "preferences" })).toEqual({ preferences: draft.preferences });
+});
+
+test("the sharing picker lists only eligible SA profiles and respects the activated configuration", async () => {
+  const fixture = await createModelSetupFixture(tmpdir());
+  const registry = new RuntimeEnvironmentRegistry({
+    rootDir: fixture.rootDir, configPath: fixture.configPath, defaultEnvironmentId: "prod",
+  });
+  try {
+    const base = await fixture.readModelProfile("default");
+    const execution = { policy: "supervisor-worker-v1", tables: "enabled" };
+    await fixture.writeModelProfile("default", { ...base, label: "Local SA", execution });
+    expect(registry.noteSharingProfiles("prod")).toEqual([{ id: "default", label: "Local SA" }]);
+    registry.get("prod");
+    await fixture.writeModelProfile("default", { ...base, execution: { policy: "execution-agent-v1" } });
+    expect(registry.noteSharingProfiles("prod")).toEqual([{ id: "default", label: "Local SA" }]);
+    const fresh = new RuntimeEnvironmentRegistry({
+      rootDir: fixture.rootDir, configPath: fixture.configPath, defaultEnvironmentId: "prod",
+    });
+    expect(fresh.noteSharingProfiles("prod")).toEqual([]);
+    await fixture.writeModelProfile("default", { ...base, execution: { policy: "supervisor-worker-v1" } });
+    expect(fresh.noteSharingProfiles("prod")).toEqual([]);
+    await fresh.stop();
+  } finally {
+    await registry.stop();
+    await fixture.cleanup();
+  }
+});
+
 test("the fixed note survives a restart and can be edited without enabling model access", async () => {
   const { client, restart } = await tablesFixture();
   const query = { kind: "notes" } as const;

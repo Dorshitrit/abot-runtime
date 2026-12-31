@@ -1,3 +1,4 @@
+import { workspaceIcon } from "../workspace-icon.js";
 import { createNotificationFocus } from "./focus.js";
 import { createNotificationTabs } from "./tabs.js";
 import { canLoadOlderNotifications } from "./pagination.js";
@@ -11,31 +12,30 @@ import {
 export function createNotificationsWorkspace({ root, button, badge, actions }) {
   let snapshot;
   const focus = createNotificationFocus(root);
-  root.innerHTML = `<div class="notifications-content">
-    <nav class="config-category-nav notifications-nav" role="tablist" aria-label="Notification views">
-      <button id="notificationsInboxTab" class="config-category-tab active" type="button" role="tab" data-notification-tab="notifications" aria-controls="notificationsInboxPanel" aria-selected="true">Notifications</button>
-      <button id="notificationsSettingsTab" class="config-category-tab" type="button" role="tab" data-notification-tab="settings" aria-controls="notificationsSettingsPanel" aria-selected="false" tabindex="-1">Settings</button>
-    </nav>
-    <div class="config-category-panels">
-    <div id="notificationsInboxPanel" class="config-category-panel" role="tabpanel" aria-labelledby="notificationsInboxTab" tabindex="0" data-notification-panel="notifications">
-    <div class="notifications-toolbar">
-      <div class="notification-filters" role="group" aria-label="Filter notifications">
-        <button type="button" data-notification-filter="all" aria-pressed="false">All</button>
-        <button type="button" data-notification-filter="unread" aria-pressed="true">Unread</button>
-      </div>
-      <div class="notification-toolbar-actions">
-        <button type="button" data-notification-action="refresh">Refresh</button>
-        <button type="button" data-notification-action="read-all">Mark all read</button>
+  root.innerHTML = `<div class="workspace-sheet notifications-content">
+    <div class="view-tabs-bar">
+      <nav class="view-tabs-list" role="tablist" aria-label="Notification views">
+        <button id="notificationsInboxTab" class="view-tab" type="button" role="tab" data-notification-tab="notifications" aria-controls="notificationsInboxPanel" aria-selected="true">Inbox</button>
+        <button id="notificationsSettingsTab" class="view-tab" type="button" role="tab" data-notification-tab="settings" aria-controls="notificationsSettingsPanel" aria-selected="false" tabindex="-1">Settings</button>
+      </nav>
+      <div class="notifications-toolbar">
+        <div class="notification-filters" role="group" aria-label="Filter notifications">
+          <button class="workspace-link" type="button" data-notification-filter="all" aria-pressed="false">All</button>
+          <button class="workspace-link" type="button" data-notification-filter="unread" aria-pressed="true">Unread <span data-notification-count></span></button>
+        </div>
+        <button type="button" class="workspace-link" data-notification-action="refresh" title="Refresh" aria-label="Refresh notifications">${workspaceIcon("refresh")}</button>
+        <button type="button" class="workspace-action" data-notification-action="read-all">${workspaceIcon("check")}Mark all read</button>
       </div>
     </div>
-    <div class="notification-feedback" role="status" aria-live="polite"></div>
-    <ul class="notification-list" aria-label="Notification history"></ul>
-    <button type="button" class="notification-load-more" data-notification-action="more" hidden>Load older notifications</button>
+    <div id="notificationsInboxPanel" class="view-tab-panel" role="tabpanel" aria-labelledby="notificationsInboxTab" tabindex="0" data-notification-panel="notifications">
+      <div class="notification-feedback" role="status" aria-live="polite"></div>
+      <ul class="notification-list" aria-label="Notification history"></ul>
+      <button type="button" class="workspace-link notification-load-more" data-notification-action="more" hidden>Load older notifications ${workspaceIcon("down")}</button>
     </div>
-    <div id="notificationsSettingsPanel" class="config-category-panel notification-settings-root" role="tabpanel" aria-labelledby="notificationsSettingsTab" tabindex="0" data-notification-panel="settings" hidden inert></div>
-    </div>
+    <div id="notificationsSettingsPanel" class="view-tab-panel notification-settings-root" role="tabpanel" aria-labelledby="notificationsSettingsTab" tabindex="0" data-notification-panel="settings" hidden inert></div>
   </div>`;
   createNotificationTabs(root);
+  const unread = root.querySelector("[data-notification-count]");
   const list = root.querySelector(".notification-list");
   const feedback = root.querySelector(".notification-feedback");
   const settings = root.querySelector(".notification-settings-root");
@@ -84,6 +84,7 @@ export function createNotificationsWorkspace({ root, button, badge, actions }) {
       .map((item) => item.dataset.notificationId));
     snapshot = next;
     const count = next.unreadCount;
+    unread.textContent = count ? String(count) : "";
     badge.hidden = count === 0;
     badge.textContent = count > 99 ? "99+" : String(count);
     button.setAttribute("aria-label", count ? `Open notifications, ${count} unread` : "Open notifications");

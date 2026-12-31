@@ -131,7 +131,7 @@ describe("Memory settings embedding connection endpoint", () => {
       configPath: fixture.configPath,
       status: {
         enabled: true,
-        profileId: "previous",
+        profileId: expect.stringMatching(/^embedding-/),
         emitClientEvents: true,
         providerId: connection.newProviderId,
       },
@@ -156,8 +156,11 @@ describe("Memory settings embedding connection endpoint", () => {
     expect(saved.models.defaultProfile).toEqual(before.models.defaultProfile);
     expect(await fixture.readModelProfile(chatId)).toEqual(chatProfile);
     expect(saved.plugins).toEqual(before.plugins);
-    expect(saved.longTermMemory).toEqual(before.longTermMemory);
-    expect(saved.models.embeddingProfiles.previous).toMatchObject({
+    expect(saved.longTermMemory).toEqual({
+      ...before.longTermMemory, embeddingProfileId: payload.status.profileId,
+    });
+    expect(saved.models.embeddingProfiles.previous).toEqual(before.models.embeddingProfiles.previous);
+    expect(saved.models.embeddingProfiles[payload.status.profileId]).toMatchObject({
       provider: connection.newProviderId,
       model: connection.model,
     });
@@ -199,13 +202,15 @@ describe("Memory settings embedding connection endpoint", () => {
     expect(saved.plugins).toEqual(before.plugins);
   });
 
-  test("an empty optional profile selection preserves the currently selected profile", async () => {
+  test.each(["  ", "previous"])("adding another connection never repurposes an existing profile (%j)", async (profileId) => {
+    const before = await fixture.readConfig();
     const { response, payload } = await post({
       ...connection,
-      profileId: "  ",
+      profileId,
     });
     expect(response.status).toBe(200);
-    expect(payload.status.profileId).toBe("previous");
+    expect(payload.status.profileId).toMatch(/^embedding-/);
+    expect((await fixture.readConfig()).models.embeddingProfiles.previous).toEqual(before.models.embeddingProfiles.previous);
   });
 
   test("returns only the saved connection identity after failed probe and retries with its isolated credential", async () => {
@@ -239,7 +244,7 @@ describe("Memory settings embedding connection endpoint", () => {
     });
     expect(retried.response.status).toBe(200);
     expect(retried.payload.status).toMatchObject({
-      profileId: "previous",
+      profileId: expect.stringMatching(/^embedding-/),
       emitClientEvents: false,
     });
     expect((await fixture.readConfig()).models.providers).toEqual(

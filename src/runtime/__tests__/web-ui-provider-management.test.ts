@@ -1,4 +1,5 @@
 import { expect, test, vi } from "vitest";
+import { FakeElement, type FakeDocument } from "./support/fake-element.js";
 // @ts-expect-error Browser presentation module has no declaration surface.
 import { configuredProviderConnections } from "../../web-ui/app/components/config-workspace/provider-connections.js";
 // @ts-expect-error Browser presentation module has no declaration surface.
@@ -37,6 +38,38 @@ test("card actions address saved connection IDs and usage excludes retained mode
   expect(local).toMatchObject({ modelIds: ["current"], embeddingIds: ["documents"] });
   expect(other.modelIds).toEqual([]);
   expect(JSON.stringify(local)).not.toContain("unused-private-data");
+});
+
+test("connection icons have accessible names and keep the account reference separate from the provider ID", () => {
+  const root = new FakeElement("section", { activeElement: null } as FakeDocument);
+  root.innerHTML = renderModelSetupEntry(snapshot(), models);
+  const [localRow, , accountRow] = root.querySelectorAll(".config-connection-row");
+  const identity = localRow!.querySelector(".config-provider-identity")!;
+  expect(identity.getAttribute("title")).toBe("1 model · 1 embedding profile");
+  expect(identity.querySelector(".sr-only")?.textContent).toBe(identity.getAttribute("title"));
+  const actions = accountRow!.querySelectorAll("button");
+  expect(actions.map((button) => button.getAttribute("aria-label"))).toEqual([
+    "Manage ChatGPT account for account", "Edit account connection", "Delete account connection",
+  ]);
+  expect(actions[0]!.dataset.accountRef).toBe("old");
+  for (const button of actions) {
+    expect(button.getAttribute("title")).toBe(button.getAttribute("aria-label"));
+    expect(button.textContent.trim()).toBe("");
+    expect(button.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+  }
+});
+
+test("the two add buttons open the same wizard with distinct provider lists", () => {
+  const root = new FakeElement("section", { activeElement: null } as FakeDocument);
+  root.innerHTML = renderModelSetupEntry(snapshot(), models);
+  const onAddModel = vi.fn();
+  createConfigWorkspaceEvents({
+    state: {}, dom: { configDashboard: root, refreshConfigButton: { addEventListener: vi.fn() } },
+    eventTarget: {}, onAddModel, dashboardIsBusy: () => false,
+  }).bind();
+  root.querySelector('[data-config-action="add-model"]')!.dispatch("click");
+  root.querySelector('[data-config-action="add-provider"]')!.dispatch("click");
+  expect(onAddModel.mock.calls).toEqual([[{ providerList: "saved" }], [{ providerList: "new" }]]);
 });
 
 test("the Models click hands the selected saved connection and root revision to its controller", () => {

@@ -145,15 +145,23 @@ export async function runSupervisorAuthoredResponse(
   });
 
   try {
+    const answer = await request.capabilities.provider.getAnswerReference?.();
+    const compaction = await withSuperFileWriteEvidence(
+      createSupervisorResponseCompaction(request, options, supervisorToolEvidence), request,
+      { head: options.skillReadHead, callId: options.call.callId, toolResults: options.toolResults },
+    );
+    // Only the answer receives this offer. Memory authoring, delegated work and history use the original input.
+    const after = input.context.messages[0];
+    const optionalReference = answer && after ? {
+      requiredProfileId: answer.profileId, after, nextStepReserveTokens: 2_048,
+      message: { role: "user" as const, content: JSON.stringify(answer.data) },
+    } : undefined;
     const { text: finalResponse, ...completion } = await invokeRawFinalResponse({
       request,
       maxResponseChars: options.skillReadHead?.policy.limits.maxResponseChars ?? ROLE_CALL_RESPONSE_MAX_LENGTH,
       modelStep: input.modelStep,
       messages: input.context.messages,
-      contextCompaction: await withSuperFileWriteEvidence(
-        createSupervisorResponseCompaction(request, options, supervisorToolEvidence), request,
-        { head: options.skillReadHead, callId: options.call.callId, toolResults: options.toolResults },
-      ),
+      contextCompaction: optionalReference ? { ...compaction, optionalReference } : compaction,
       optionalContextProjection: optionalExpandedMemory(inputOptions.initialMemoryMessage),
       timeoutReason: "supervisor_response_timeout",
       ...(request.automationOutputContract

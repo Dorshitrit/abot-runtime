@@ -52,6 +52,7 @@ export function executionReference(
       ? referenceWriteHistory(context.head, context.call.callId, reference.representedWrite, reference.data.kind)
       : undefined,
     variant: offer ? { format: offer.format, project: offer.project, wasDelivered: () => delivered } : undefined,
+    requiredProfileId: reference.requiredProfileId,
     after, message: { role: "user" as const, content: JSON.stringify(reference.data) },
     nextStepReserveTokens: EXECUTION_DECISION_NEXT_STEP_RESERVE_TOKENS,
     onDelivery(included: boolean, messages: readonly ChatMessage[]) {

@@ -76,8 +76,12 @@ export class ProviderContextRecovery {
   }
 }
 
-/** Preserve the exact delivered evidence and format. Never send the incomplete output back as instructions. */
-export async function reconsiderAfterOutputLimit(input: {
+export type ProviderRetry = { kind: "output_limit" } | { kind: "reasoning_loop"; instruction: string };
+
+/** Preserve delivered evidence and measure the retry with its original format and deadline. */
+export async function admitProviderRetry(input: {
+  retry: ProviderRetry;
+  tailLength: number;
   requestId: string;
   modelStep: string;
   sentMessages: readonly ChatMessage[];
@@ -87,16 +91,24 @@ export async function reconsiderAfterOutputLimit(input: {
   assertCurrent(): void;
 }): Promise<ChatMessage[] | undefined> {
   input.assertCurrent();
-  const messages = buildModelRepairAttemptMessages(
-    input.sentMessages,
-    "The previous response was cut off at the output token limit. Return a shorter, complete response that preserves the required content and format.",
-    input.promptCacheBoundaryBeforeMessage,
-  );
+  const messages = input.retry.kind === "output_limit"
+    ? buildModelRepairAttemptMessages(
+        input.sentMessages,
+        "The previous response was cut off at the output token limit. Return a shorter, complete response that preserves the required content and format.",
+        input.promptCacheBoundaryBeforeMessage,
+      )
+    : [...input.sentMessages];
+  if (input.retry.kind === "reasoning_loop") {
+    // Keep any caller-owned invocation tail last. Never copy the abandoned reasoning.
+    messages.splice(messages.length - input.tailLength, 0, { role: "system", content: input.retry.instruction });
+  }
   const assessment = await input.assessProviderMessages(messages, input.signal).catch(error => {
     input.signal.throwIfAborted();
     input.assertCurrent();
     if (!(error instanceof Error) || error.name === "AbortError" || isCompactionSteeringSuperseded(error)) throw error;
-    traceDebug("runtime.model", "output_incomplete.reconsider_measurement_failed", {
+    const event = input.retry.kind === "output_limit"
+      ? "output_incomplete.reconsider_measurement_failed" : "provider_stream.retry_measurement_failed";
+    traceDebug("runtime.model", event, {
       requestId: input.requestId, modelStep: input.modelStep, errorType: error.name,
     });
     return undefined;

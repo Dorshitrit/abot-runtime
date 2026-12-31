@@ -1,11 +1,12 @@
+import { setManagedSetupContext } from "./connection-state.js";
 import { createManagedLlamaBinding, renderManagedLlama } from "./managed-llama.js";
 import { createManagedServerSetup } from "../managed-llama-server/wizard.js";
 
 /** Shared wizard integration. The host owns its form and final configuration save. */
 export function createManagedLlamaSetup({ container, state, client, getEnvironmentId,
-  isAvailable, isHostBusy, isForward, modelField, idPrefix, onReady }) {
+  isAvailable, isHostBusy, isForward, modelField, idPrefix, onReady, onUseOllama }) {
   if (client?.getManagedLlamaServer) return createManagedServerSetup({ container, state, client, getEnvironmentId,
-    isAvailable, isHostBusy, isForward, modelField, onReady });
+    isAvailable, isHostBusy, isForward, modelField, onReady, onUseOllama });
   let selection = null;
   const binding = createManagedLlamaBinding({
     client, getEnvironmentId,
@@ -16,7 +17,7 @@ export function createManagedLlamaSetup({ container, state, client, getEnvironme
       state.managedLlama = true;
       state[modelField] = ready.model;
       state.baseUrl = ready.baseUrl;
-      state.contextWindowTokens = String(ready.contextWindowTokens);
+      setManagedSetupContext(state, ready.contextWindowTokens);
       onReady(ready);
     },
   });

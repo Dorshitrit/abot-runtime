@@ -12,14 +12,16 @@ const models = [
 
 test("the selected model shows its catalog route inside the label with accessible next-request semantics", () => {
   const f = modelSelectorFixture(models);
-  expect(f.valueLabel.querySelector(".model-select-route")?.textContent).toBe("Super");
-  expect(f.button.getAttribute("aria-label")).toBe("Model: Ollama / Same model; Next request route: Supervisor");
-  expect(f.button.title).toContain("Next request route: Supervisor");
+  expect(f.valueLabel.querySelector(".model-select-route")?.textContent).toBe("SA");
+  expect(f.valueLabel.querySelector(".model-select-route")?.dataset.route).toBe("SA");
+  expect(f.button.getAttribute("aria-label")).toBe("Model: Ollama / Same model; Next request route: Supervisor Agent");
+  expect(f.button.title).toContain("Next request route: Supervisor Agent");
   f.open();
   f.browse("llamacpp");
-  expect(f.valueLabel.querySelector(".model-select-route")?.textContent).toBe("Super");
+  expect(f.valueLabel.querySelector(".model-select-route")?.textContent).toBe("SA");
   f.choose("ea");
   expect(f.valueLabel.querySelector(".model-select-route")?.textContent).toBe("EA");
+  expect(f.valueLabel.querySelector(".model-select-route")?.dataset.route).toBe("EA");
   expect(f.button.getAttribute("aria-label")).toBe("Model: llama.cpp / Same model; Next request route: Execution Agent");
   expect(f.select.value).toBe("ea");
   expect(f.changed).toHaveBeenCalledOnce();
@@ -36,7 +38,7 @@ test("native selection and catalog refresh replace the route without replacing t
   expect(f.valueLabel.querySelector(".model-select-route")?.textContent).toBe("EA");
   f.select.options[1].dataset!.executionPolicy = "supervisor-worker-v1";
   f.selector.sync();
-  expect(f.valueLabel.querySelector(".model-select-route")?.textContent).toBe("Super");
+  expect(f.valueLabel.querySelector(".model-select-route")?.textContent).toBe("SA");
   expect(f.valueLabel.querySelectorAll(".model-select-route")).toHaveLength(1);
   expect(f.button.children.at(-1)).toBe(arrow);
   expect(arrow.getAttribute("viewBox")).toBe("0 0 20 20");

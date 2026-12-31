@@ -14,9 +14,10 @@ export function createLongTermMemoryRequests({
       );
     },
 
-    loadLongTermMemoryStatus(environmentId = getEnvironmentId()) {
+    loadLongTermMemoryStatus(environmentId = getEnvironmentId(), { includeUsage = false } = {}) {
       return requestApi(
-        `/runtime/memory?environment=${environmentQuery(environmentId)}`,
+        `/runtime/memory?environment=${environmentQuery(environmentId)}${includeUsage ? "&usage=1" : ""}`,
+        { cache: "no-store" },
       );
     },
 

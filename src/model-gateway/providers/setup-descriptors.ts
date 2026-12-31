@@ -28,6 +28,8 @@ export type ModelProviderSetupDescriptor = Readonly<{
   supportedModels?: readonly string[];
   /** The provider can list its models with the entered credential, before anything is saved. */
   listsModelsWithCredential?: true;
+  /** Published limits below the setup suggestion, not a list of supported model IDs. */
+  contextWindowLimits?: Readonly<Record<string, number>>;
   profileDefaults: ModelProviderSetupProfileDefaults;
 }>;
 
@@ -40,7 +42,39 @@ const DESCRIPTORS: readonly ModelProviderSetupDescriptor[] = Object.freeze([
   { type: "ollama", label: "Ollama", defaultAddress: "http://127.0.0.1:11434", profileDefaults: {} },
   { type: "llamacpp", label: "llama.cpp", defaultAddress: "http://127.0.0.1:8080",
     acceptsCustomCredentialEnvironment: true, profileDefaults: {} },
-  { type: "openai", label: "OpenAI", credentialEnvironment: "OPENAI_API_KEY", profileDefaults: HOSTED_EXECUTION_AGENT_DEFAULTS },
+  { type: "openai", label: "OpenAI", credentialEnvironment: "OPENAI_API_KEY",
+    profileDefaults: { ...HOSTED_EXECUTION_AGENT_DEFAULTS, contextWindowTokens: 256_000 },
+    // https://developers.openai.com/api/docs/models/ — context, not maximum output.
+    contextWindowLimits: Object.freeze({
+      "chatgpt-4o-latest": 128_000,
+      "gpt-3.5-turbo": 16_385,
+      "gpt-4": 8_192,
+      "gpt-4-turbo": 128_000,
+      "gpt-4-turbo-preview": 128_000,
+      "gpt-4o": 128_000,
+      "gpt-4o-audio-preview": 128_000,
+      "gpt-4o-mini": 128_000,
+      "gpt-4o-mini-audio-preview": 128_000,
+      "gpt-4o-mini-search-preview": 128_000,
+      "gpt-4o-search-preview": 128_000,
+      "gpt-5-chat-latest": 128_000,
+      "gpt-5.1-chat-latest": 128_000,
+      "gpt-5.2-chat-latest": 128_000,
+      "gpt-5.3-chat-latest": 128_000,
+      "gpt-audio": 128_000,
+      "gpt-audio-mini": 128_000,
+      "o1": 200_000,
+      "o1-mini": 128_000,
+      "o1-preview": 128_000,
+      "o1-pro": 200_000,
+      "o3": 200_000,
+      "o3-deep-research": 200_000,
+      "o3-mini": 200_000,
+      "o3-pro": 200_000,
+      "o4-mini": 200_000,
+      "o4-mini-deep-research": 200_000,
+    }),
+  },
   { type: "openai-chatgpt", label: "ChatGPT", profileDefaults: HOSTED_EXECUTION_AGENT_DEFAULTS },
   { type: "anthropic", label: "Anthropic", credentialEnvironment: "ANTHROPIC_API_KEY",
     supportedModels: SUPPORTED_ANTHROPIC_MODELS, listsModelsWithCredential: true,
@@ -59,6 +93,15 @@ const BY_TYPE: ReadonlyMap<string, ModelProviderSetupDescriptor> = new Map(
 
 export function getModelProviderSetupDescriptor(type: string): ModelProviderSetupDescriptor | undefined {
   return BY_TYPE.get(type);
+}
+
+export function setupContextWindowTokens(type: string, model: string): number | undefined {
+  const descriptor = BY_TYPE.get(type);
+  const suggested = descriptor?.profileDefaults.contextWindowTokens;
+  const limits = descriptor?.contextWindowLimits;
+  if (!limits || suggested === undefined) return suggested;
+  const id = model.replace(/-\d{4}-\d{2}-\d{2}$/u, "");
+  return Object.hasOwn(limits, id) ? Math.min(suggested, limits[id]!) : suggested;
 }
 
 export function listModelProviderSetupDescriptors(): readonly ModelProviderSetupDescriptor[] {

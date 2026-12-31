@@ -1,6 +1,9 @@
 import { createChatgptSetupBinding } from "./chatgpt-accounts/setup-binding.js";
 import { createManagedLlamaSetup } from "./runtime-setup/managed-llama-setup.js";
+import { needsSetupRoute, selectSetupRoute } from "./runtime-setup/route-step.js";
+import { refreshProfileTables, updateProfileTables } from "./runtime-setup/profile-tables.js";
 import { runtimeSetupConnectionInput } from "./runtime-setup/connection-input.js";
+import { chooseProviderOption, changesServerSelection } from "./runtime-setup/provider-selection.js";
 import { createConnectionInspection } from "./runtime-setup/connection-inspection.js";
 import { setupPromptCacheState } from "./runtime-setup/prompt-cache-fields.js";
 import { setupReasoningSummaryState, setupReasoningSummaryInput } from "./runtime-setup/reasoning-summary-fields.js";
@@ -59,11 +62,15 @@ export function createRuntimeSetupGuide({
   openConfiguration = () => {},
   ...optionalStepDependencies
 }) {
-  const state = {
+  const initialState = () => ({
     ...setupReasoningState(),
     ...setupPromptCacheState(),
     ...setupReasoningSummaryState(),
     providers: [],
+    canManageLlama: Boolean(managedLlamaClient?.getManagedLlamaServer),
+    llamaMode: "manual",
+    tablesAccess: undefined,
+    executionPolicy: "",
     provider: "",
     modelId: "",
     contextWindowTokens: "",
@@ -79,7 +86,8 @@ export function createRuntimeSetupGuide({
     existingModel: null,
     editableConnection: null,
     finishAttempted: false,
-  };
+  });
+  const state = initialState();
   let availability = { status: "loading" };
   let environmentId = getEnvironmentId();
   let revision = 0;
@@ -92,17 +100,16 @@ export function createRuntimeSetupGuide({
     getContainer: () => state.step === 1 ? container : null,
     getProvider: () => ({ type: state.provider }), getAccountRef: () => state.accountRef || "",
     render: paint, modelField: "modelId" });
-  const connectionInspection = createConnectionInspection({ state, container, inspectConnection, onChange: paint, getEnvironmentId });
+  const connectionInspection = createConnectionInspection({ state, container, inspectConnection, getEnvironmentId });
   const optionalSteps = createSetupOptionalSteps({
     container, getEnvironmentId, getPreferredProvider: () => state.provider,
     ...optionalStepDependencies,
-    setPlugin: (input) => state.editableConnection
-      ? setPlugin(input, state.editableConnection.revision)
-      : setPlugin(input),
+    getConnectionModels: connectionInspection.getModels,
+    setPlugin: (input) => state.editableConnection ? setPlugin(input, state.editableConnection.revision) : setPlugin(input),
     loadManagedServer: managedLlamaClient?.getManagedLlamaServer ? () => managedLlamaClient.getManagedLlamaServer(getEnvironmentId()) : undefined,
     onChange: paint, goToStep,
   });
-  const { embedding, plugins, readyStep } = optionalSteps;
+  const { embedding, plugins, tables, tablesStep, afterComputer, readyStep } = optionalSteps;
 
   function managedAvailable() { return state.provider === "llamacpp" && canEditSetupConnection(state) && guideShouldBeVisible(); }
   const { binding: managed, invalidate: invalidateManaged, reset: resetManaged,
@@ -114,6 +121,7 @@ export function createRuntimeSetupGuide({
     isForward: control => control.type === "submit" && state.step === 1,
     modelField: "modelId", idPrefix: "runtimeSetupManaged",
     onReady: () => { clearSecret(); paint(); },
+    onUseOllama: () => selectConnection("ollama"),
   });
 
   function goToStep(step) {
@@ -139,27 +147,7 @@ export function createRuntimeSetupGuide({
     optionalSteps.reset();
     viewState.reset();
     clearSecret();
-    Object.assign(state, {
-      ...setupReasoningState(),
-    ...setupPromptCacheState(),
-    ...setupReasoningSummaryState(),
-    providers: [],
-      provider: "",
-      modelId: "",
-      contextWindowTokens: "",
-      baseUrl: DEFAULT_OLLAMA_BASE_URL,
-      step: 0,
-      loading: false,
-      saving: false,
-      applying: false,
-      loaded: false,
-      loadFailed: false,
-      error: "",
-      activation: null,
-      existingModel: null,
-      editableConnection: null,
-      finishAttempted: false,
-    });
+    Object.assign(state, initialState());
   }
 
   function operationIsCurrent(operationRevision, operationEnvironment) {
@@ -168,10 +156,7 @@ export function createRuntimeSetupGuide({
   }
 
   function guideShouldBeVisible() {
-    if (availability.showGuide === false) return false;
-    return ["checking", "error", "setup_required"].includes(
-      availability.status,
-    );
+    return availability.showGuide !== false && ["checking", "error", "setup_required"].includes(availability.status);
   }
 
   function paint({ focus = false } = {}) {
@@ -183,8 +168,9 @@ export function createRuntimeSetupGuide({
     }
     viewState.capture();
     clearSecret();
-    const optional = optionalSteps.projection(state.step);
-    container.innerHTML = renderRuntimeSetup(state, availability, optional);
+    container.innerHTML = tables?.personalizing()
+      ? tables.markup()
+      : renderRuntimeSetup(state, availability, optionalSteps.projection(state.step));
     chatgpt.mount();
     mountManaged();
     optionalSteps.afterPaint(state.step, { restoreFocus: viewState.canRestoreFocus() });
@@ -209,6 +195,7 @@ export function createRuntimeSetupGuide({
         normalizeProvider(provider.id),
       );
       receiveSetupConnection(state, payload.setup);
+      newModelSaved ||= Boolean(state.editableConnection);
       state.loaded = true;
     } catch {
       if (!operationIsCurrent(operationRevision, operationEnvironment)) return;
@@ -242,6 +229,7 @@ export function createRuntimeSetupGuide({
     }
     clearSetupContextWindowFeedback(state, container);
     const connectionChanged = hasSetupConnectionChanges(state);
+    const serverChanged = state.existingModel && (input.apiKey || input.baseUrl !== state.existingModel.baseUrl);
     const operationRevision = ++revision;
     const operationEnvironment = getEnvironmentId();
     state.saving = true;
@@ -263,12 +251,17 @@ export function createRuntimeSetupGuide({
       state.existingModel = payload.setup?.existingModel || {
         provider: state.provider,
         model: state.modelId,
+        executionPolicy: state.executionPolicy,
+        tablesAccess: state.tablesAccess,
         contextWindowTokens: Number(state.contextWindowTokens),
         baseUrl: state.baseUrl,
         ...setupReasoningSummaryInput(state.provider, state.reasoningSummary),
       };
+      state.tablesAccess = state.existingModel.tablesAccess;
+      if (payload.setup?.existingModel?.provider === "llamacpp")
+        Object.assign(state, setupReasoningState(state.existingModel));
       if (connectionChanged || payload.embeddingInvalidated)
-        embedding.invalidateConnection();
+        embedding.invalidateConnection(Boolean(serverChanged || payload.embeddingInvalidated));
       state.finishAttempted = false;
       state.step = 2;
     } catch (error) {
@@ -304,15 +297,14 @@ export function createRuntimeSetupGuide({
       }
       state.activation = payload.activation;
       state.step = readyStep;
-      if (state.activation.status === "ready") {
-        activated = true;
-        if (newModelSaved && onFirstModelReady) {
-          newModelSaved = false;
-          const proceed = await onFirstModelReady(operationEnvironment);
-          if (proceed === false || !operationIsCurrent(operationRevision, operationEnvironment)) return;
-        }
-        await onApplied();
-      }
+      if (state.activation.status !== "ready") return;
+      activated = true;
+      if (!newModelSaved) return await onApplied();
+      newModelSaved = false;
+      const proceed = await onFirstModelReady?.(operationEnvironment);
+      if (proceed === false || !operationIsCurrent(operationRevision, operationEnvironment)) return;
+      if (!tables) return await onApplied();
+      await tables.personalize(state.existingModel, onApplied);
     } catch {
       if (!operationIsCurrent(operationRevision, operationEnvironment)) return;
       state.error = activated
@@ -335,7 +327,7 @@ export function createRuntimeSetupGuide({
       state.saving ||
       state.applying ||
       embedding.state.busy ||
-      plugins.state.busy
+      plugins.state.busy || tables?.state.busy
     )
       return true;
     return availability.status === "checking";
@@ -345,14 +337,11 @@ export function createRuntimeSetupGuide({
     event.preventDefault();
     if (controlsAreBusy()) return;
     if (state.step === 0) {
-      if (!state.loaded || !state.provider) return;
-      state.step = 1;
-      state.error = "";
-      paint({ focus: true });
+      if (state.loaded && state.provider) goToStep(1);
       return;
     }
     if (state.step === 1) {
-      if (managedBlocked()) return;
+      if (managedBlocked() || needsSetupRoute(state)) return;
       const replacementKey = readConnectionSecret(container);
       if (!state.managedLlama && canContinueSavedConnection(state, replacementKey)) goToStep(2);
       else void submitConnection();
@@ -366,7 +355,8 @@ export function createRuntimeSetupGuide({
       if (!plugins.next()) goToStep(4);
       return;
     }
-    if (optionalSteps.canContinueComputer(state.step)) goToStep(readyStep);
+    if (state.step === tablesStep || tables?.personalizing()) return void tables.submit();
+    if (optionalSteps.canContinueComputer(state.step)) goToStep(afterComputer);
   }
 
   function click(event) {
@@ -379,8 +369,9 @@ export function createRuntimeSetupGuide({
       if (action === "check") void onCheckAgain();
       return;
     }
+    if (tables?.personalizing()) return void tables.click(action);
     if (!action || controlsAreBusy()) return;
-    if (action === "inspect-model-connection" && state.step === 1) { void connectionInspection.check(); return; }
+    if (action === "inspect-model-connection" && state.step === 1) { void connectionInspection.check(embedding.reconcileConnectionCatalog); return; }
     const setupWasApplied =
       state.finishAttempted && state.activation?.status === "ready";
     if (setupWasApplied && action !== "check") return;
@@ -397,18 +388,22 @@ export function createRuntimeSetupGuide({
       void onCheckAgain();
       return;
     }
-    if (action === "reload") {
-      void loadOptions();
-      return;
-    }
+    if (action === "reload") return void loadOptions();
+    if (action === "review-embedding" && state.step === readyStep) return goToStep(2);
     if (action === "skip-embedding" && state.step === 2) {
       goToStep(3);
       return;
     }
     if (action === "skip-computer" && state.step === 4 && optionalSteps.hasComputerStep) {
+      goToStep(afterComputer);
+      return;
+    }
+    if (state.step === tablesStep && action === "skip-tables") {
+      tables.reset();
       goToStep(readyStep);
       return;
     }
+    if (state.step === tablesStep && action.startsWith("tables-")) return void tables.click(action);
     if (state.step === 3 && action.startsWith("plugins-")) {
       if (action === "plugins-reload") void plugins.load(true);
       else plugins.click(action, button);
@@ -425,22 +420,23 @@ export function createRuntimeSetupGuide({
 
   function input(event) {
     if (controlsAreBusy(false)) return;
+    if (tables?.personalizing()) return tables.input(event.target);
     if (event.target.dataset?.managedLlamaField) { invalidateManaged(); managedGate(); return; }
-    const field = event.target.closest?.("[data-runtime-setup-field]");
-    if (!field) return;
-    if (state.step === 1) { invalidateManaged(); managedGate(); }
-    if (["ollama-base-url", "llamacpp-base-url", "api-key"].includes(field.dataset.runtimeSetupField)) connectionInspection.reset();
+    const target = event.target.closest?.("[data-runtime-setup-field]");
+    const field = target && connectionInspection.inputField(target);
+    if (!field || field.dataset.runtimeSetupField === "execution-policy") return;
+    if (state.step === tablesStep) return tables.input(field);
+    if (state.step === 1 && field.dataset.runtimeSetupField === "model-tables")
+      updateProfileTables(state, field.checked);
+    if (state.step === 1 && changesServerSelection(field.dataset.runtimeSetupField)) { invalidateManaged(); managedGate(); }
     if (state.step === 2) {
       embedding.input(field.dataset.runtimeSetupField, textOf(field.value));
       return;
     }
     clearSetupContextWindowFeedback(state, container);
     field.removeAttribute?.("aria-invalid");
-    const rerender = updateSetupConnectionField(
-      state,
-      field.dataset.runtimeSetupField,
-      field.type === "checkbox" ? field.checked : textOf(field.value),
-    );
+    const value = field.type === "checkbox" ? field.checked : textOf(field.value);
+    const rerender = updateSetupConnectionField(state, field.dataset.runtimeSetupField, value, container);
     if (field.dataset.runtimeSetupField === "model-id") connectionInspection.refreshModelWarning();
     if (rerender) {
       const key = readConnectionSecret(container);
@@ -448,40 +444,45 @@ export function createRuntimeSetupGuide({
       const input = container.querySelector('[data-runtime-setup-field="api-key"]');
       if (input) input.value = key;
     }
-    const action = container.querySelector(
-      '.runtime-setup-action[type="submit"]',
-    );
-    if (action)
-      action.textContent = setupConnectionSubmitLabel(
-        state,
-        readConnectionSecret(container),
-      );
+    syncSubmitLabel();
+  }
+
+  function syncSubmitLabel(action = container.querySelector('.runtime-setup-action[type="submit"]')) {
+    if (action) action.textContent = setupConnectionSubmitLabel(state, readConnectionSecret(container));
   }
 
   function change(event) {
-    if (managedChange(event)) return;
-    if (controlsAreBusy()) return;
+    if (event.target.dataset?.managedLlamaField === "mode") connectionInspection.reset();
+    if (tables?.personalizing()) return;
+    if (managedChange(event)) {
+      if (event.target.dataset.managedLlamaField === "mode") paint();
+      return;
+    }
+    if (controlsAreBusy(false)) return;
     const field = event.target.closest?.("[data-runtime-setup-field]");
+    if (field?.dataset.runtimeSetupField === "execution-policy") {
+      const action = container.querySelector('.runtime-setup-action[type="submit"]');
+      if (selectSetupRoute(state, state.provider, field, action)) {
+        refreshProfileTables(state, container);
+        syncSubmitLabel(action);
+      }
+      return;
+    }
+    if (state.checkingConnection) return;
     if (state.step === 2) {
       embedding.change(field?.dataset.runtimeSetupField, textOf(field?.value));
       return;
     }
-    if (
-      !canEditSetupConnection(state) ||
-      field?.dataset.runtimeSetupField !== "provider"
-    )
-      return;
+    if (!canEditSetupConnection(state) || field?.dataset.runtimeSetupField !== "provider") return;
+    selectConnection(field.value);
+  }
+  function selectConnection(option) {
     clearSetupContextWindowFeedback(state, container);
-    if (state.provider !== field.value) resetManaged();
-    selectSetupProvider(state, field.value);
+    selectSetupProvider(state, chooseProviderOption(state, option, resetManaged).value);
     connectionInspection.reset();
     state.error = "";
-    paint();
-    container
-      .querySelector(
-        `[data-runtime-setup-field="provider"][value="${state.provider}"]`,
-      )
-      ?.focus?.({ preventScroll: true });
+    paint({ focus: state.step === 1 });
+    container.querySelector('[data-runtime-setup-field="provider"]:checked')?.focus?.({ preventScroll: true });
   }
 
   function bind({ onCheckAgain: checkAgain = () => {}, onApplied: applied = checkAgain } = {}) {

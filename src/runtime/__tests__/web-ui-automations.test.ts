@@ -1,5 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
 // @ts-expect-error Browser-only JavaScript module has no declaration surface.
+import { renderAutomationLibraryTabs } from "../../web-ui/app/components/automations/library-tabs.js";
+// @ts-expect-error Browser-only JavaScript module has no declaration surface.
 import { renderAutomationTimeline } from "../../web-ui/app/components/automations/timeline.js";
 // @ts-expect-error Browser-only JavaScript module has no declaration surface.
 import { renderAutomationRun } from "../../web-ui/app/components/automations/run.js";
@@ -200,7 +202,8 @@ describe("ABot Studio persistence boundary", () => {
     } });
     expect(indicator(plusMarkup)).toContain("FULL+ required · 2 selected operations");
     expect(indicator(plusMarkup)).toContain("Writer · Write");
-    expect(plusMarkup.indexOf('data-action="toggle-details"')).toBeLessThan(plusMarkup.indexOf('id="automation-editor-details"'));
+    expect(plusMarkup).toContain('data-action="show-settings"');
+    expect(plusMarkup).toContain('id="studio-settings-panel" role="tabpanel" aria-labelledby="studio-settings-tab" hidden');
     expect(plusMarkup).not.toContain('data-action="permission"');
   });
 
@@ -312,9 +315,10 @@ describe("ABot Studio persistence boundary", () => {
   });
 
   test("offers a visible editable authoring chat and manual creation", async () => {
-    const list = renderAutomationList({ automations: [], loading: false, error: "" });
-    expect(list).toContain('data-action="describe">Describe your automation');
-    expect(list).toContain('data-action="create">Build manually');
+    const snapshot = { automations: [], loading: false, error: "" };
+    const list = renderAutomationLibraryTabs(snapshot, renderAutomationList(snapshot));
+    expect(list).toMatch(/data-action="describe">[^]*?Build with ABot<\/button>/);
+    expect(list).toMatch(/data-action="create">[^]*?New automation<\/button>/);
     const editor = renderAutomationEditor({
       automations: [], selectedAutomationId: "automation-one", selectedNodeId: "", runs: [],
       draft: { revision: 3, definition: definition(3) },

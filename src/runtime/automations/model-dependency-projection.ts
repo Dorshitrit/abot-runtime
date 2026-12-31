@@ -62,8 +62,10 @@ function invocationDependency(input: {
       modelStep: input.modelStep, modelPreference, modelPolicy: input.modelPolicy,
       fallbackTimeoutMs: input.runnerConfig?.steps[input.modelStep]?.timeoutMs ?? 0,
       providerTimeoutsMs: input.runnerConfig?.steps[input.modelStep]?.providerTimeoutsMs,
+      reasoningTimeoutsMs: input.runnerConfig?.steps[input.modelStep]?.reasoningTimeoutsMs,
     });
-    return { ...dependency, ...invocation, profile, timeoutMs: timeout.timeoutMs };
+    return { ...dependency, ...invocation, profile, timeoutMs: timeout.timeoutMs,
+      ...(timeout.reasoningLimitMs ? { reasoningLimitMs: timeout.reasoningLimitMs } : {}) };
   } catch (error) {
     if (!(error instanceof ModelInvocationResolutionError) && !(error instanceof ModelReasoningConfigurationError)) throw error;
     return { ...dependency, unavailable: error.code };

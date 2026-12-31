@@ -102,10 +102,15 @@ export function createConfigWorkspacePersistence({
       const memoryLoads = [memoryManagement.load()];
       if (pluginManagement) memoryLoads.push(pluginManagement.load());
       if (options.loadMemorySetup !== false) {
-        memoryLoads.unshift(memorySetup.load());
+        memoryLoads.unshift(options.requireMemoryRefresh ? memorySetup.load({ afterRestart: true }) : memorySetup.load());
       }
       const memoryResults = await Promise.allSettled(memoryLoads);
       if (configLoadIsStale(loadGeneration)) return false;
+      const setupResult = memoryResults[0];
+      if (options.requireMemoryRefresh && (setupResult.status === "rejected" || setupResult.value === false)) {
+        setWorkspaceStatus("ABot restarted. Refresh configuration to verify memory settings.", "error-text");
+        return false;
+      }
       const memoryFailure = memoryResults.find(
         (result) => result.status === "rejected",
       );

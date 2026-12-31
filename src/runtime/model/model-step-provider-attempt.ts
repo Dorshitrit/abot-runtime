@@ -1,4 +1,5 @@
 import { modelIssueObserver } from "./model-issue-event.js";
+import { getProviderParameterCapabilities } from "../../model-gateway/providers/parameter-capabilities.js";
 import type { ModelGatewayInvokeResult } from "../ports.js";
 import type { ChatMessage } from "../../model-gateway/types.js";
 import type { RequestModelInvocationView } from "../request/contracts.js";
@@ -11,7 +12,8 @@ import { invokeModelProvider } from "./provider-failure.js";
 import { projectPromptCacheBoundary } from "./prompt-cache-boundary.js";
 import { projectProviderFormat } from "./model-context-assessment.js";
 import { isCompactionStep, isExplicitOutputLimit, projectOutputDiagnostics, ModelOutputIncompleteError } from "./provider-completion.js";
-import { ProviderContextRecovery } from "./provider-context-recovery.js";
+import { ProviderContextRecovery, type ProviderRetry } from "./provider-context-recovery.js";
+import { awaitModelStepWork } from "./model-step-acceptance.js";
 import { ProviderStreamRecovery } from "./provider-stream-recovery.js";
 
 type ModelStepAttemptConstructor<T> = Readonly<{
@@ -27,7 +29,7 @@ type ModelStepAttemptConstructor<T> = Readonly<{
   assertCurrent(): void;
   onProviderRetry(): void;
   recoverContext?: (signal: AbortSignal, cutoff?: ModelOutputIncompleteError) => Promise<ChatMessage[]>;
-  reconsider(signal: AbortSignal): Promise<ChatMessage[] | undefined>;
+  admitRetry(retry: ProviderRetry, messages: ChatMessage[], signal: AbortSignal): Promise<ChatMessage[] | undefined>;
   onContextEvent?: (name: string, extra?: Record<string, unknown>) => void;
 }>;
 
@@ -49,7 +51,7 @@ export class ModelStepAttempt {
     const { request, params } = this.input;
     return this.input.contextRecovery.invoke<ModelGatewayInvokeResult>({
       messages: this.input.messages, signal: this.signal, recover: this.input.recoverContext,
-      reconsider: this.input.reconsider,
+      reconsider: signal => this.input.admitRetry({ kind: "output_limit" }, this.input.messages, signal),
       identity: { requestId: request.requestId, modelStep: params.modelStep, invocationId: this.identity.invocationId },
       onOutputRetry: (response) => {
         this.recordOutputReceived(projectOutputDiagnostics(response.text, response.meta, this.steeringSnapshot.version));
@@ -65,39 +67,50 @@ export class ModelStepAttempt {
           projectOutputDiagnostics(response.text, response.meta, this.steeringSnapshot.version), params.modelStep,
         );
       },
-      invoke: (messages) => invokeModelProvider(params.modelStep, () =>
+      invoke: (original) => invokeModelProvider(params.modelStep, () =>
         this.input.streamRecovery.invoke({
           signal: this.signal,
           assertCurrent: this.input.assertCurrent,
           onRetry: this.input.onProviderRetry,
           identity: { requestId: request.requestId, modelStep: params.modelStep, invocationId: this.identity.invocationId },
           streamRepetition: params.streamRepetition,
-          invoke: (stream) => request.modelGatewayClient.invoke({
-            onIssue: modelIssueObserver({ requestId: request.requestId,
-              invocationId: this.identity.invocationId, modelStep: params.modelStep,
-              onEvent: this.input.onContextEvent }),
-            messages,
-            ...projectPromptCacheBoundary({ messages, beforeMessage: params.promptCacheBoundaryBeforeMessage }),
-            agentMode: request.agentMode,
-            modelStep: params.modelStep,
-            ...(request.reasoningPreference ? { reasoningPreference: request.reasoningPreference } : {}),
-            ...(request.modelPreference
-              ? { modelPreference: request.modelPreference }
-              : {}),
-            ...(request.modelPolicy ? { modelPolicy: request.modelPolicy } : {}),
-            ...stream,
-            debugRequestId: request.requestId,
-            ...(request.sessionId ? { promptCacheScope: request.sessionId } : {}),
-            ...projectProviderFormat(params, messages),
-            ...(params.structuredOutputRepair
-              ? { structuredOutputRepair: params.structuredOutputRepair }
-              : {}),
-            onThinking: params.streamRepetition
-              ? (delta) => {
-                  if (!stream.abortSignal.aborted) this.input.onThinking(delta);
-                }
-              : this.input.onThinking,
-          }),
+          streamsFullReasoning: getProviderParameterCapabilities(this.identity.provider).streamsFullReasoning,
+          onReasoningProgress: this.input.stepAbort.recordReasoningProgress,
+          onThinking: this.input.onThinking,
+          invoke: async (stream, afterReasoningLoop) => {
+            const instruction = afterReasoningLoop && params.reasoningRetryInstruction;
+            let messages = original;
+            if (instruction) {
+              const retry: ProviderRetry = { kind: "reasoning_loop", instruction };
+              const admitted = await awaitModelStepWork(
+                () => this.input.admitRetry(retry, original, this.signal), this.signal,
+              );
+              this.signal.throwIfAborted();
+              this.input.assertCurrent();
+              messages = admitted ?? original;
+            }
+            return request.modelGatewayClient.invoke({
+              onIssue: modelIssueObserver({ requestId: request.requestId,
+                invocationId: this.identity.invocationId, modelStep: params.modelStep,
+                onEvent: this.input.onContextEvent }),
+              messages,
+              ...projectPromptCacheBoundary({ messages, beforeMessage: params.promptCacheBoundaryBeforeMessage }),
+              agentMode: request.agentMode,
+              modelStep: params.modelStep,
+              ...(request.reasoningPreference ? { reasoningPreference: request.reasoningPreference } : {}),
+              ...(request.modelPreference
+                ? { modelPreference: request.modelPreference }
+                : {}),
+              ...(request.modelPolicy ? { modelPolicy: request.modelPolicy } : {}),
+              ...stream,
+              debugRequestId: request.requestId,
+              ...(request.sessionId ? { promptCacheScope: request.sessionId } : {}),
+              ...projectProviderFormat(params, messages),
+              ...(params.structuredOutputRepair
+                ? { structuredOutputRepair: params.structuredOutputRepair }
+                : {}),
+            });
+          },
         }),
       ),
     });

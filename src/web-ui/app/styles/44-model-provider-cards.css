@@ -1,83 +1,117 @@
 .config-model-setup-entry {
-  display: grid;
-  gap: 12px;
-  margin-bottom: 20px;
+  min-width: 0;
 }
-.config-model-setup-entry > header,
-.config-provider-card footer {
+
+.config-model-setup-entry > .view-tabs > .view-tabs-bar {
+  margin-bottom: 20px;
+  gap: 8px 20px;
+}
+
+.config-model-setup-entry > .view-tabs > .view-tabs-bar .view-tab {
+  min-height: 46px;
+}
+
+.model-library-actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
+  padding-bottom: 6px;
 }
-.config-model-setup-entry h2,
-.config-provider-card h3 {
-  margin: 0;
-  color: var(--text);
-  font-weight: 400;
-}
-.config-model-setup-entry h2 {
-  font-size: var(--font-size-md);
-}
-.config-model-setup-entry p {
-  margin: 5px 0 0;
-  color: var(--muted);
-  font-size: var(--font-size-sm);
-  line-height: 1.5;
-}
-.config-model-setup-entry button {
-  flex: none;
-  min-height: 34px;
-  padding: 6px 10px;
-  border: 1px solid var(--config-line);
-  border-radius: 6px;
-  font-size: var(--font-size-sm);
-  font-weight: 400;
-}
-.config-provider-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+
+.model-library-actions [data-config-action="chatgpt-accounts"] {
+  display: inline-flex;
+  align-items: center;
   gap: 8px;
+  border-color: transparent;
+  --provider-icon-size: 18px;
 }
+
+.model-action-divider {
+  width: 1px;
+  height: 20px;
+  background: var(--config-line-strong);
+}
+
 .config-provider-card {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   min-width: 0;
-  padding: 8px 12px;
-  border: 1px solid var(--config-line);
-  border-radius: 8px;
-  background: var(--config-surface);
+  padding: 14px 0;
+  border-bottom: 1px solid var(--config-line);
 }
+
+.config-provider-card:last-child {
+  border-bottom: 0;
+}
+
 .config-provider-identity {
   display: flex;
-  flex: 1;
+  flex: 1 1 150px;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 4px 8px;
   min-width: 0;
 }
-.config-provider-card h3 {
+
+.config-provider-identity h3 {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--font-size-md);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.config-provider-usage,
+.config-provider-identity span {
+  color: var(--muted);
   font-size: var(--font-size-sm);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
-.config-provider-card span {
-  color: var(--muted);
-  font-size: var(--font-size-xs);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-.config-provider-card footer {
-  grid-column: 1 / -1;
-  flex-wrap: wrap;
-  justify-content: flex-start;
-  gap: 6px;
-}
+
 .config-provider-usage {
-  text-align: end;
+  margin-inline-end: 12px;
 }
+
+.config-connection-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  padding-block: 10px;
+}
+
+.config-connection-row footer {
+  display: flex;
+  gap: 4px;
+}
+
+.config-connection-row .icon-button {
+  padding: 0;
+  border-color: transparent;
+}
+
+.config-connection-row .icon-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.config-connection-row [data-config-action="delete-provider"]:is(:hover, :focus-visible) {
+  color: var(--danger);
+}
+
+@media (pointer: coarse) {
+  .model-library-actions button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .config-connection-row .icon-button {
+    width: 44px;
+    height: 44px;
+  }
+}
+
 .provider-editor-dialog {
   box-sizing: border-box;
   width: min(460px, calc(100vw - 32px));
@@ -108,7 +142,8 @@
 }
 .config-model-provider-heading {
   display: flex;
-  align-items: baseline;
+  --provider-icon-size: 16px;
+  align-items: center;
   cursor: pointer;
   list-style: none;
   gap: 8px;
@@ -147,9 +182,107 @@
   font-size: var(--font-size-xs);
   font-weight: 400;
 }
-@media (max-width: 520px) {
-  .config-model-setup-entry > header {
-    align-items: flex-start;
-    flex-direction: column;
+
+.model-list-filters {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  gap: 8px;
+  padding: 10px;
+  border-bottom: 1px solid var(--config-line);
+}
+
+.model-list-filters input {
+  flex: 1 0 100%;
+}
+
+.model-list-filters select {
+  flex: 1 0 7rem;
+  padding-inline: 6px;
+  font-size: var(--font-size-sm);
+}
+
+.model-list-filters select:first-of-type {
+  flex-basis: 9rem;
+}
+
+.model-list-empty {
+  margin: 0;
+  padding: 16px;
+  color: var(--config-muted);
+  font-size: var(--font-size-sm);
+}
+
+.config-model-list .config-model-button {
+  grid-template-columns: minmax(0, 1fr) auto 3.25rem;
+  align-items: center;
+  min-height: 38px;
+  padding: 8px 12px;
+  gap: 3px 8px;
+}
+
+.config-model-button .model-window,
+.config-model-button .model-route {
+  font-variant-numeric: tabular-nums;
+  justify-self: end;
+}
+
+.config-model-button .model-route {
+  color: var(--route-color, var(--config-muted));
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+}
+
+.config-model-button .model-status {
+  grid-column: 1 / -1;
+}
+
+.config-model-list .config-model-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+@media (max-width: 980px) {
+  .config-model-layout .config-model-list {
+    max-height: 38dvh;
+  }
+}
+
+@media (max-width: 700px) {
+  .config-model-setup-entry .view-tabs-list {
+    gap: 14px;
+  }
+  .config-model-setup-entry .view-tab {
+    font-size: var(--font-size-sm);
+  }
+  .model-library-actions {
+    gap: 8px;
+    padding-bottom: 12px;
+  }
+
+  .model-library-actions [data-config-action="chatgpt-accounts"] {
+    padding-inline: 5px;
+  }
+
+  .model-library-actions [data-config-action="chatgpt-accounts"] > span:last-child {
+    display: none;
+  }
+
+  .model-library-actions button {
+    font-size: var(--font-size-sm);
+    padding-inline: 8px;
+  }
+}
+
+@media (max-width: 359px) {
+  .config-model-setup-entry .view-tabs-list {
+    gap: 6px;
+  }
+  .config-model-setup-entry .view-tabs-list .view-tab {
+    font-size: var(--font-size-xs);
+  }
+  .config-model-setup-entry .view-tab small {
+    display: block;
+    margin-inline-start: 0;
   }
 }

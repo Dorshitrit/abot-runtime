@@ -74,6 +74,7 @@ let homeComposer;
 let runtimeSelection;
 let projectsFeature;
 let workspaceRoutes;
+let agentWindows;
 let notifications;
 let skills;
 let tables;
@@ -178,6 +179,7 @@ const { guide: runtimeSetupGuide, controller: runtimeOnboarding } =
     runtimeClient,
     selectedEnvironmentId,
     state,
+    onSetupApplied: loadRuntimeStatus,
     reloadModels: () => configWorkspace.reloadAppliedEnvironmentModels(),
     reloadCatalog: loadModels,
     onFirstModelReady: (environment) => dashboardFeature?.offerSocketSetup(environment),
@@ -356,6 +358,7 @@ conversationSession = createConversationSessionController({
   isConversationVisible: () =>
     shell.activeWorkspace() === "chat" &&
     !dom.chatPanel.inert &&
+    !agentWindows?.coversChat() &&
     document.visibilityState === "visible",
   onSessionListState: dashboardFeature.sessionsChanged,
   applyConversationChrome: applyConversationModeChrome,
@@ -540,6 +543,7 @@ const appEventBindings = createAppEventBindings({
 });
 
 configWorkspace = createConfigurationFeature({
+  activateWorkspace: (workspace) => shell.activateWorkspace(workspace, { focus: false }),
   compactHomeWidgets: dashboardFeature.compactWidgets,
   getOperationsSummary: () => operationsController.summary(shell.activeOperationsTab()),
   getLearningSnapshot: () => passiveLearning?.snapshot(),
@@ -549,7 +553,7 @@ configWorkspace = createConfigurationFeature({
   state,
   selection: runtimeSelection,
   changeEnvironment: (...args) => appEventBindings.changeEnvironment(...args),
-  onConfigurationApplied: loadModels,
+  onConfigurationApplied: async () => { void loadRuntimeStatus(); return loadModels(); },
   dom,
   runtimeClient,
   selectedEnvironmentId,
@@ -774,5 +778,6 @@ void startWebApp({
   realtime: realtimeTransport,
   restoreLastSession,
   navigation: { bindings: appEventBindings, conversation: conversationSession },
+  onAgentsReady: (agents) => (agentWindows = agents),
   onNavigationReady: (routes) => (workspaceRoutes = routes),
 });

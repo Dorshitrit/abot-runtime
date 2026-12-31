@@ -74,7 +74,7 @@ export function computerAccessWidgetSummary(state = {}, supported = true) {
       tone: nativeWindowsTone(state, presentation.status),
     };
   }
-  if (windowsStorePanelIsAvailable(state.snapshot)) return windowsStoreSummary(state);
+  if (windowsStorePanelIsAvailable(state.snapshot, state.manualMac)) return windowsStoreSummary(state);
   const permissionText = macPermissionSummary(state.snapshot, state.macPermissions, state.nativeMacPermissions);
   const title = state.snapshot.identity?.name || connectionTitle(input);
   if (state.busy)

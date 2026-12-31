@@ -187,11 +187,16 @@ describe("embedding partial provider-save receipts", () => {
       harness.container.innerHTML.match(/<option value="openai-3"/g),
     ).toHaveLength(1);
     harness.changeEmbeddingProvider("ollama");
+    expect(harness.fields["embedding-model"].value).toBe("");
+    harness.submit();
+    await harness.ready();
+    expect(requests).toHaveLength(1);
+    harness.inputEmbeddingModel("local-embedding");
     harness.submit();
     await harness.ready();
     expect(requests[1]).toEqual({
       providerId: "ollama",
-      model: "embedding-model",
+      model: "local-embedding",
     });
   });
 

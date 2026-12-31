@@ -4,7 +4,7 @@ const WHEEL_SENSITIVITY = 0.0015;
 const KEYBOARD_ZOOM_STEP = 1.2;
 const PAN_BLOCKED_SELECTORS = [
   "button", "input", "textarea", "select", "option", "label", "a", "summary",
-  "[draggable]", "[contenteditable]", ".automation-inline-inspector-frame",
+  "[draggable]", "[contenteditable]",
 ];
 
 function boundedZoom(value) {
@@ -21,7 +21,7 @@ export function canPanFromCanvasTarget(target) {
   return !PAN_BLOCKED_SELECTORS.some((selector) => target.closest(selector));
 }
 
-export function createAutomationTimelineCamera(root, { isEditing } = {}) {
+export function createAutomationTimelineCamera(root) {
   let zoom = 1;
   let scrollLeft = 0;
   let scrollTop = 0;
@@ -37,24 +37,23 @@ export function createAutomationTimelineCamera(root, { isEditing } = {}) {
     };
   }
 
-  function hasOpenStepEditor() {
-    if (isEditing) return isEditing();
-    return Boolean(root.querySelector(".automation-inline-inspector-frame"));
-  }
-
   function updateLevel() {
     const label = root.querySelector("[data-camera-level]");
     if (label) label.textContent = `${Math.round(zoom * 100)}%`;
   }
 
   function setSceneZoom(scene) {
-    scene.setAttribute("style", `width:${sceneWidth}px;zoom:${zoom}`);
+    const width = zoom === 1
+      ? `clamp(${Number(scene.dataset.sceneMinWidth) || 0}px,100%,800px)`
+      : `${sceneWidth}px`;
+    scene.setAttribute("style", `width:${width};zoom:${zoom}`);
     updateLevel();
   }
 
   function capture() {
     const { viewport } = elements();
-    if (!viewport) return;
+    // Settings and the narrow-screen step panel hide the diagram without closing it.
+    if (!viewport || viewport.clientWidth === 0) return;
     scrollLeft = viewport.scrollLeft || 0;
     scrollTop = viewport.scrollTop || 0;
     hasPosition = true;
@@ -63,11 +62,15 @@ export function createAutomationTimelineCamera(root, { isEditing } = {}) {
       branchScroll.set(branch.dataset.branchesFor, { left: branch.scrollLeft || 0, top: branch.scrollTop || 0 });
   }
 
+  function fittedSceneWidth(viewport, scene) {
+    const width = viewport.clientWidth || viewport.getBoundingClientRect?.().width || 800;
+    return Math.max(Number(scene.dataset.sceneMinWidth) || 0, Math.min(800, width));
+  }
+
   function restore() {
     const { viewport, scene } = elements();
-    if (!viewport || !scene) return;
-    const fittedWidth = Math.min(800, viewport.clientWidth || viewport.getBoundingClientRect?.().width || 800);
-    const nextWidth = Math.max(Number(scene.dataset.sceneMinWidth) || 0, fittedWidth);
+    if (!viewport || !scene || viewport.clientWidth === 0) return;
+    const nextWidth = fittedSceneWidth(viewport, scene);
     if (hasPosition) scrollLeft = Math.max(0, scrollLeft + (nextWidth - sceneWidth) * zoom / 2);
     sceneWidth = nextWidth;
     setSceneZoom(scene);
@@ -85,10 +88,9 @@ export function createAutomationTimelineCamera(root, { isEditing } = {}) {
 
   function revealNode(nodeId) {
     const { viewport } = elements();
-    if (!viewport || !nodeId) return;
-    const node = [...root.querySelectorAll("[data-automation-node]")]
+    if (!viewport || !nodeId || viewport.clientWidth === 0) return;
+    const item = [...root.querySelectorAll("[data-automation-node]")]
       .find((candidate) => candidate.dataset.automationNode === nodeId);
-    const item = node?.closest("[data-graph-item]");
     if (!item?.getBoundingClientRect) return;
     for (let parent = item.parentElement; parent && viewport.contains(parent); parent = parent.parentElement) {
       if (parent !== viewport && !parent.matches("[data-branches-for]")) continue;
@@ -121,12 +123,12 @@ export function createAutomationTimelineCamera(root, { isEditing } = {}) {
     if (!viewport || !scene) return false;
     const bounded = boundedZoom(nextZoom);
     if (Math.abs(bounded - zoom) < 0.001) return false;
-    if (hasOpenStepEditor()) return false;
     const bounds = viewport.getBoundingClientRect();
     const pointerX = Math.max(0, Math.min(clientX - bounds.left, viewport.clientWidth || bounds.width));
     const pointerY = Math.max(0, Math.min(clientY - bounds.top, viewport.clientHeight || bounds.height));
     const worldX = ((viewport.scrollLeft || 0) + pointerX) / zoom;
     const worldY = ((viewport.scrollTop || 0) + pointerY) / zoom;
+    if (zoom === 1) sceneWidth = fittedSceneWidth(viewport, scene);
     zoom = bounded;
     setSceneZoom(scene);
     viewport.scrollLeft = Math.max(0, worldX * zoom - pointerX);
@@ -152,7 +154,6 @@ export function createAutomationTimelineCamera(root, { isEditing } = {}) {
   function reset() {
     const { viewport, scene } = elements();
     if (!viewport || !scene) return false;
-    if (hasOpenStepEditor()) return false;
     zoom = 1;
     setSceneZoom(scene);
     viewport.scrollLeft = 0;

@@ -51,6 +51,23 @@ describe("Studio run history", () => {
     expect(buttons.every((button) => button.textContent.trim().length > 0)).toBe(true);
   });
 
+  it("shows each run's own revision and exposes applied dates without opening extra controls", () => {
+    const { root } = historyFixture();
+    const runs = [
+      { id: "new", definitionRevision: 8 },
+      { id: "old", target: { definitionRevision: 4 } },
+      { id: "unknown" },
+    ];
+    root.innerHTML = renderAutomationRunHistory({ runs, runsFilters: { from: "2026-10-11" } });
+    const [newest, older, unknown] = root.querySelectorAll("[data-select-run]");
+    expect(newest?.textContent).toContain("Revision 8");
+    expect(older?.textContent).toContain("Revision 4");
+    expect(unknown?.textContent).not.toContain("Revision");
+    expect(root.querySelector('[data-disclosure-id="run-date-filter"]')?.hasAttribute("open")).toBe(true);
+    root.innerHTML = renderAutomationRunHistory({ runs });
+    expect(root.querySelector('[data-disclosure-id="run-date-filter"]')?.hasAttribute("open")).toBe(false);
+  });
+
   it("escapes run identifiers and status without changing the selected action target", () => {
     const { root } = historyFixture();
     const id = 'run-"><script>unsafe</script>';

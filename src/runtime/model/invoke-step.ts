@@ -27,7 +27,7 @@ import {
 import { ModelStepAttempt } from "./model-step-provider-attempt.js";
 import { projectInvocationReasoning } from "./invocation-reasoning-presentation.js";
 import { withModelInvocationAbort } from "./scoped-model-abort.js";
-import { ProviderContextRecovery, createProviderContextRecoveryPreparation, reconsiderAfterOutputLimit } from "./provider-context-recovery.js";
+import { ProviderContextRecovery, createProviderContextRecoveryPreparation, admitProviderRetry } from "./provider-context-recovery.js";
 import { ProviderStreamRecovery } from "./provider-stream-recovery.js";
 import { createModelContextAssessment } from "./model-context-assessment.js";
 import { admitOptionalModelContext } from "./optional-context-admission.js";
@@ -95,6 +95,7 @@ export class RequestModelStepInvoker implements RequestModelStepPort {
       modelStep: params.modelStep,
       fallbackTimeoutMs: config.timeoutMs,
       providerTimeoutsMs: config.providerTimeoutsMs,
+      reasoningTimeoutsMs: config.reasoningTimeoutsMs,
       ...(this.request.modelPreference
         ? { modelPreference: this.request.modelPreference }
         : {}),
@@ -426,6 +427,10 @@ class ModelStepInvocation<T> {
       modelStep: params.modelStep,
       timeoutMs: this.input.timeout.timeoutMs,
       timeoutReason: params.timeoutReason,
+      reasoningLimitMs: this.input.timeout.reasoningLimitMs,
+      onExtend: (deadlineMs) => traceDebug("runtime.model", "step.reasoning_extended", {
+        requestId: request.requestId, invocationId, modelStep: params.modelStep, deadlineMs,
+      }),
     });
     traceDebug("runtime.model", "step.started", {
       requestId: request.requestId,
@@ -465,9 +470,9 @@ class ModelStepInvocation<T> {
         ? { onContextEvent: this.input.onContextEvent }
         : {}),
       contextRecovery: this.contextRecovery,
-      reconsider: signal => reconsiderAfterOutputLimit({
+      admitRetry: (retry, sentMessages, signal) => admitProviderRetry({
         requestId: request.requestId, modelStep: params.modelStep,
-        sentMessages, assessProviderMessages, assertCurrent, signal,
+        retry, sentMessages, tailLength: invocationTailMessages.length, assessProviderMessages, assertCurrent, signal,
         promptCacheBoundaryBeforeMessage: params.promptCacheBoundaryBeforeMessage,
       }),
       streamRecovery: this.streamRecovery,

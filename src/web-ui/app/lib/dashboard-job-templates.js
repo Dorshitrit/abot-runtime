@@ -36,6 +36,5 @@ export function dashboardJobInitialValues(templateId, modelProfileId) {
     newConversation: true,
     modelProfileId,
     agentMode: "reasoning",
-    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   };
 }

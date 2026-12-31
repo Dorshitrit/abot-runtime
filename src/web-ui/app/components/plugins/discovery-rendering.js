@@ -25,18 +25,36 @@ function renderPluginReview(review, busy) {
 }
 
 export function renderPluginDiscovery(state) {
+  const { repository, ref, path } = state.source;
+  const showSourceOptions = Boolean(ref || path);
+  const disabled = state.busy ? "disabled" : "";
   return `<section class="plugin-discovery" aria-label="Discover plugins" aria-busy="${state.busy}">
-    <article class="plugin-marketplace-card"><h2>More tools. More possibilities.</h2>
-      <p>Discover plugins shared by the community and extend what your agent can do.</p>
-      <a href="https://abot-ai.com/marketplace/" target="_blank" rel="noopener noreferrer">Browse Marketplace ↗</a>
-    </article>
-    <section class="plugin-source-card"><h2>Install from GitHub</h2>
-      <p>Paste a public repository link. With Computer Access, an Install in ABot link opens this review directly.</p>
+    <section class="plugin-marketplace-card">
+      <div>
+        <h2>ABot Marketplace</h2>
+        <p>Find plugins shared by the community.</p>
+      </div>
+      <a href="https://abot-ai.com/marketplace/" target="_blank" rel="noopener noreferrer">Browse Marketplace <span aria-hidden="true">↗</span></a>
+    </section>
+    <section class="plugin-source-card">
+      <h2>Install from GitHub</h2>
+      <p>Review a public plugin before installing it.</p>
       <form data-plugin-source-form>
-        <label><span>Repository URL</span><input name="repository" type="url" autocomplete="off" placeholder="https://github.com/owner/plugin" value="${escapeAttribute(state.source.repository)}" required ${state.busy ? "disabled" : ""}></label>
-        <div class="plugin-source-options"><label><span>Revision <small>(optional)</small></span><input name="ref" autocomplete="off" placeholder="Branch, tag or commit" value="${escapeAttribute(state.source.ref || "")}" ${state.busy ? "disabled" : ""}></label>
-        <label><span>Plugin folder <small>(optional)</small></span><input name="path" autocomplete="off" placeholder="Repository root" value="${escapeAttribute(state.source.path || "")}" ${state.busy ? "disabled" : ""}></label></div>
-        <button type="submit" ${state.busy ? "disabled" : ""}>${state.busy ? "Working…" : "Review plugin"}</button>
+        <label><span>Repository URL</span>
+          <input name="repository" type="url" autocomplete="off" placeholder="https://github.com/owner/plugin" value="${escapeAttribute(repository)}" required ${disabled}>
+        </label>
+        <details${showSourceOptions ? " open" : ""}>
+          <summary>Revision and plugin folder</summary>
+          <div class="plugin-source-options">
+            <label><span>Revision <small>(optional)</small></span>
+              <input name="ref" autocomplete="off" placeholder="Branch, tag or commit" value="${escapeAttribute(ref || "")}" ${disabled}>
+            </label>
+            <label><span>Plugin folder <small>(optional)</small></span>
+              <input name="path" autocomplete="off" placeholder="Repository root" value="${escapeAttribute(path || "")}" ${disabled}>
+            </label>
+          </div>
+        </details>
+        <button type="submit" class="primary-button" ${disabled}>${state.busy ? "Working…" : "Review plugin"}</button>
       </form>
       <p data-plugin-install-status class="${state.error ? "error-text" : ""}" role="${state.error ? "alert" : "status"}" aria-live="polite">${escapeHtml(state.error || state.message)}</p>
       ${renderPluginReview(state.review, state.busy)}

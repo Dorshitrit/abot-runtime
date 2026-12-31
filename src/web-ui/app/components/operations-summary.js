@@ -50,7 +50,7 @@ function runtimeSummary(read, environmentId) {
   };
 }
 
-function logFileAvailability(exists) {
+export function logFileAvailability(exists) {
   if (exists === true) return "Available";
   if (exists === false) return "Missing";
   return "-";
@@ -70,13 +70,13 @@ function logsSummary(read, environmentId) {
   };
 }
 
-function healthValue(ok) {
+export function healthValue(ok) {
   if (ok === true) return "Healthy";
   if (ok === false) return "Unhealthy";
   return "-";
 }
 
-function activeStreamCount(payload) {
+export function activeStreamCount(payload) {
   const count = payload.activeStreamingRequests;
   if (typeof count === "number" && Number.isFinite(count) && count >= 0) return String(count);
   if (Array.isArray(payload.activeStreamingRequestDetails)) return String(payload.activeStreamingRequestDetails.length);

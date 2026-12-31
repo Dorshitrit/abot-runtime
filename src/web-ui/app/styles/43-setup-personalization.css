@@ -1,0 +1,95 @@
+.runtime-setup-guide .runtime-setup-panel.setup-personalization {
+  width: min(100%, 752px);
+  gap: 20px;
+  --setup-heading-size: clamp(var(--font-size-4xl), 2vw, 1.5rem);
+  --font-size-sm: var(--font-size-lg);
+  --font-size-md: var(--font-size-xl);
+}
+.setup-personalization .runtime-setup-progress::after {
+  content: "Final step";
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+}
+.setup-personalization .setup-tables { gap: 18px; }
+.setup-personalization .setup-tables-group {
+  gap: 13px;
+  padding: 16px 0 0;
+  border-block-start: 1px solid var(--line);
+  border-block-end: 0;
+}
+.setup-personalization .setup-tables-row {
+  gap: 5px 12px;
+}
+.setup-personalization .setup-about,
+.setup-personalization .setup-access,
+.setup-personalization .runtime-setup-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+.setup-personalization .setup-about strong {
+  font-size: var(--font-size-2xl);
+  font-weight: 550;
+}
+.setup-personalization .setup-about small {
+  color: var(--muted);
+  font-size: var(--font-size-lg);
+}
+.setup-personalization .setup-access {
+  margin-inline-start: auto;
+  white-space: nowrap;
+  flex: none;
+  cursor: pointer;
+}
+.setup-personalization .setup-access .plugin-capability-switch {
+  flex-basis: 32px;
+}
+.setup-personalization .runtime-setup-secondary {
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  font: inherit;
+}
+.setup-personalization .runtime-setup-secondary:hover:not(:disabled) {
+  color: var(--text-strong);
+}
+.setup-personalization .runtime-setup-footer > .runtime-setup-secondary {
+  color: var(--text);
+}
+.setup-personalization .runtime-setup-footer-actions {
+  margin-inline-start: auto;
+}
+.setup-questions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 18px;
+}
+.setup-personalization .runtime-setup-field {
+  gap: 6px;
+  min-width: 0;
+}
+.setup-personalization .setup-questions input,
+.setup-personalization .setup-tables textarea {
+  min-height: 38px;
+  padding: 8px 11px;
+  border-color: var(--line);
+  border-radius: 6px;
+  background: var(--control-fill);
+  font-size: var(--font-size-lg);
+}
+.setup-personalization .setup-tables textarea[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+@container model-setup (max-width: 499px) {
+  .setup-questions { grid-template-columns: minmax(0, 1fr); }
+  .setup-personalization .runtime-setup-footer { gap: 8px; }
+}
+@media (hover: none) and (pointer: coarse) {
+  .setup-personalization .setup-questions input,
+  .setup-personalization .setup-tables textarea,
+  .setup-personalization .runtime-setup-secondary {
+    min-height: 44px;
+    font-size: var(--font-size-2xl);
+  }
+}

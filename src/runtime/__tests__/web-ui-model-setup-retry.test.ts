@@ -199,6 +199,33 @@ describe("committed model addition retry", () => {
     ).resolves.toEqual(first);
   });
 
+  test("accepts only an exact committed legacy OpenAI profile on an omitted-context retry", async () => {
+    const request = { profileId: "legacy-openai", model: "gpt-4o", providerId: "cloud" };
+    const first = await fixture.service.add({
+      profileId: request.profileId,
+      model: request.model,
+      newProvider: { id: request.providerId, type: "openai" },
+      contextWindowTokens: 32768,
+      apiKey: "fixture-private-key",
+    });
+    const before = await persistedFiles();
+    await expect(recreatedService().add(request)).resolves.toEqual(first);
+    for (const change of [{ contextWindowTokens: 128000 }, { model: "gpt-4o-mini" }]) {
+      await expect(fixture.service.add({ ...request, ...change })).rejects.toMatchObject({
+        code: "model_profile_exists",
+      });
+    }
+    expect(await persistedFiles()).toEqual(before);
+
+    // A file without a committed declaration cannot be treated as an old retry.
+    const config = await fixture.readConfig();
+    delete config.models.profiles[request.profileId];
+    await fixture.writeConfig(config);
+    const orphan = await persistedFiles();
+    await expect(fixture.service.add(request)).rejects.toMatchObject({ code: "model_profile_exists" });
+    expect(await persistedFiles()).toEqual(orphan);
+  });
+
   test("preserves unrelated edits and defaults made after the first response", async () => {
     const first = await fixture.service.add(input);
     const config = await fixture.readConfig();

@@ -37,7 +37,7 @@ function deferredSandboxSnapshot() {
   return { promise, resolve };
 }
 
-function fixture(initialReady = false, width = 1600) {
+function fixture(initialReady = false, width = 1600, llamaProfile = "") {
   vi.useFakeTimers();
   const h = createHomeWidgetsHarness(width);
   Object.assign(h.documentRoot, { visibilityState: "visible" });
@@ -58,8 +58,10 @@ function fixture(initialReady = false, width = 1600) {
     getToolSandboxHost: vi.fn(), prepareToolSandboxHost: vi.fn(),
   };
   const feature = createDashboardFeature({
-    dom: { homeDashboardRoot: h.root, modelSelect: { value: "model" } },
-    state: { sessions: [], config: { backend: "runtime" } }, client,
+    dom: { homeDashboardRoot: h.root, modelSelect: { value: "model",
+      selectedOptions: [{ value: "model", textContent: llamaProfile, dataset: {} }] } },
+    state: { sessions: [], config: { backend: "runtime" },
+      modelProfiles: llamaProfile ? [{ id: "model", provider: "llamacpp" }] : [] }, client,
     shell: { activeWorkspace: () => workspace, navigationRevision: () => revision, prepareWorkspaceActivation: prepare,
       activateWorkspace: vi.fn(), showToast: vi.fn(), setSessionsDrawerOpen: vi.fn() },
     schedules: { createJob: vi.fn() }, selectedEnvironmentId: () => environment,
@@ -83,6 +85,20 @@ function fixture(initialReady = false, width = 1600) {
     async open() { button.focus(); button.dispatch("click"); await settle(); },
   };
 }
+
+test("Home distinguishes the selected llama.cpp chat profile from the optional managed server", async () => {
+  const h = fixture(true, 1600, "Other <profile>");
+  h.client.getManagedLlamaServer.mockResolvedValue({ server: {
+    ...server("stopped"), configured: false, ownsProcess: false,
+  } });
+  await h.start();
+  expect(h.button.getAttribute("title")).toContain("ABot-managed llama.cpp");
+  expect(h.status()).toBe("Optional");
+  await h.open();
+  expect(h.llamaDialog()!.textContent).toContain("Other <profile>");
+  expect(h.llamaDialog()!.textContent).toContain("External llama.cpp connections work independently.");
+  expect(h.client.managedLlamaServerAction).not.toHaveBeenCalled();
+});
 
 test("llama Home access follows onboarding readiness and closes its popup on re-entry", async () => {
   const h = fixture();

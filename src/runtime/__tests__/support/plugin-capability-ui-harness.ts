@@ -62,6 +62,7 @@ type Control = {
 export function pluginCapabilityHarness(
   options: {
     snapshot?: typeof capabilitySnapshot;
+    narrow?: boolean;
     refresh?: () => Promise<boolean>;
     setPlugin?: (
       input: CapabilitySelectionInput,
@@ -104,16 +105,17 @@ export function pluginCapabilityHarness(
             ),
           );
           const listeners = new Map<string, (detail?: ControlEvent) => unknown>();
-          const pluginId = dataset.pluginParent || dataset.pluginToolsBack || dataset.pluginToolsScroll || dataset.pluginToolsPanel;
-          const panel = [...html.matchAll(/<section\b[^>]*data-plugin-tools-panel="([^"]+)"([^>]*)>/gu)].find((entry) => entry[1] === pluginId)?.[2] || "";
-          const frontId = dataset.pluginToggle || dataset.pluginToolsOpen || dataset.pluginCardFront;
-          const front = [...html.matchAll(/<div\b[^>]*data-plugin-card-front="([^"]+)"([^>]*)>/gu)].find((entry) => entry[1] === frontId)?.[2] || "";
+          const details = html.includes('data-show-details="true"');
+          const inTools = Boolean(dataset.pluginParent || dataset.pluginToolsPanel || dataset.pluginToolsScroll || dataset.pluginToggle);
+          const hideTools = options.narrow && !details && inTools;
+          const hideList = options.narrow && details && Boolean(dataset.pluginToolsOpen);
+          const hideBack = Boolean(dataset.pluginToolsBack) && !(options.narrow && details);
           const control: Control = {
             dataset,
             disabled: /(?:^|\s)disabled(?:\s|$)/u.test(attributes),
             checked: /(?:^|\s)checked(?:\s|\/|$)/u.test(attributes),
-            hidden: /(?:^|\s)hidden(?:\s|$)/u.test(panel),
-            inert: /(?:^|\s)inert(?:\s|$)/u.test(front),
+            hidden: Boolean(hideTools || hideList || hideBack),
+            inert: false,
             scrollTop: 0,
             addEventListener: (event, listener) => {
               listeners.set(event, listener);
@@ -207,7 +209,6 @@ export function pluginCapabilityHarness(
     capabilityControl,
     toolsPanel: () => root.querySelector("[data-plugin-tools-panel]")!,
     toolsList: () => root.querySelector("[data-plugin-tools-scroll]")!,
-    front: () => root.querySelector("[data-plugin-card-front]")!,
     opener: () => root.querySelector("[data-plugin-tools-open]")!,
     back: () => root.querySelector("[data-plugin-tools-back]")!,
     openTools: () => {

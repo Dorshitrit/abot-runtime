@@ -126,7 +126,7 @@ describe("request steering inbox", () => {
       invoke,
       requestSteering: inbox,
     });
-    const accept = vi.fn((text: string) => text);
+    const accept = vi.fn((text: string, _diagnostics: unknown, _signal: AbortSignal) => text);
     const resultPromise = invokeModelStep({
       request,
       modelStep: "supervisor.decision",
@@ -145,8 +145,13 @@ describe("request steering inbox", () => {
     expect(accept).toHaveBeenCalledWith(
       "fresh",
       expect.any(Object),
-      invoke.mock.calls[1]?.[0]?.abortSignal,
+      expect.any(AbortSignal),
     );
+    // Acceptance belongs to the current step, outside the provider's disposable cutoff.
+    const stepSignal = accept.mock.calls[0]![2];
+    expect(stepSignal).not.toBe(invoke.mock.calls[1]![0].abortSignal);
+    expect(stepSignal).not.toBe(request.abortSignal);
+    expect(stepSignal.aborted).toBe(false);
     const secondMessages = invoke.mock.calls[1]?.[0]?.messages as
       | { role: string; content: string }[]
       | undefined;

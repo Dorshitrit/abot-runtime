@@ -1,10 +1,16 @@
-.notification-item.is-error.is-unread { border-inline-start-color: var(--danger); }
-.notification-item.is-error .notification-kind-icon { color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, var(--panel)); }
-.notification-severity { color: var(--danger); font-size: var(--font-size-xs); }
-.notification-occurrence-count { font-size: var(--font-size-xs); font-variant-numeric: tabular-nums; color: var(--muted); }
-.notification-item-actions [data-notification-action="review-issue"] { border-color: var(--line); color: var(--text); }
-@media (max-width: 620px) {
-  .notification-item.is-error .notification-item-heading { flex-wrap: wrap; }
-  .notification-item.is-error .notification-item-title { flex-basis: 100%; }
-  .notification-item.is-error .notification-item-actions { flex-wrap: wrap; justify-content: flex-end; }
+.notification-item.is-error .notification-kind-icon svg,
+.notification-severity { color: var(--danger); }
+
+.notification-severity,
+.notification-occurrence-count { font-size: var(--font-size-md); }
+
+.notification-occurrence-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.notification-item-actions [data-notification-action="review-issue"] {
+  border-color: var(--line);
+  color: var(--text);
+  margin-inline-end: 6px;
 }

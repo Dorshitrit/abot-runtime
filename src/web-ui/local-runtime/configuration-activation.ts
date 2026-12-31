@@ -22,6 +22,7 @@ type ActivationOptions = {
   ) => LocalRuntimeApplication;
   createGatewayRestorePoint?: () => RuntimeSetupGatewayRestorePoint;
   onRestorationFailure?: () => void;
+  waitForPassivePolls?: boolean;
   prepareConfiguration?: () => void;
   restoreConfiguration?: () => void;
   checkGateway?: () => Promise<RuntimeSetupActivation>;
@@ -31,6 +32,28 @@ type ActivationOptions = {
 
 function blockedActivation(message: string): RuntimeSetupActivation {
   return { status: "restart_required", message };
+}
+
+function onlyPassivePollsPending(current: readonly EnvironmentEntry[]): boolean {
+  const ownersAvailable = current.every(
+    ([, environment]) =>
+      environment.getOwnership() === "owner" &&
+      environment.isOwnerIdle("exclude-passive-polls"),
+  );
+  return ownersAvailable && current.some(([, owner]) => !owner.isOwnerIdle());
+}
+
+// A passive read holds the lease and may discover work. Let it settle briefly,
+// then require strict idle again before changing packages or closing owners.
+async function settlePassivePolls(
+  options: ActivationOptions,
+  current: readonly EnvironmentEntry[],
+): Promise<void> {
+  const deadline = performance.now() + 250;
+  while (performance.now() < deadline && onlyPassivePollsPending(current)) {
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
+    requireActivationIntakeOpen(options);
+  }
 }
 
 function ownerActivationBlock(
@@ -68,6 +91,8 @@ export async function applyRuntimeConfiguration(
   requireActivationIntakeOpen(options);
   const ids = desiredEnvironmentIds(options);
   const current = await settleExistingEnvironments(options);
+  if (options.waitForPassivePolls) await settlePassivePolls(options, current);
+  requireActivationIntakeOpen(options);
   const initialBlock = ownerActivationBlock(current);
   if (initialBlock) return initialBlock;
   options.prepareConfiguration?.();
@@ -75,6 +100,8 @@ export async function applyRuntimeConfiguration(
   requireActivationIntakeOpen(options);
   if (gatewayCheck?.status === "restart_required") return gatewayCheck;
 
+  if (options.waitForPassivePolls) await settlePassivePolls(options, current);
+  requireActivationIntakeOpen(options);
   // Config parsing is synchronous and cannot alter owner intake.
   const replacements = ids.map(
     (id) => [id, options.createEnvironment(id)] as const,

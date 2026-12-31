@@ -26,8 +26,7 @@ export function renderStructure({ structure, page, edits }) {
   const creating = !page?.table;
   const preview = edits.added.length ? renderGrid(draftColumns(structure), edits) : "";
   const firstRows = `<section><h4>Initial rows</h4>${preview || `<button data-do="add-row">${icon("addRow")}Add first row</button>`}</section>`;
-  return `<div class="tables-line"><h3>${creating ? "New table" : "Edit table"}</h3>
-      <button data-do="discard">${icon("back")}Cancel</button></div>
+  return `<h3>${creating ? "New table" : "Edit table"}</h3>
     <form data-schema>
       <label>Table name<input type="text" data-field="name" dir="auto" maxlength="120" required
         placeholder="Name your table" value="${attr(structure.name)}"></label>

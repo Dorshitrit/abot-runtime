@@ -1,3 +1,4 @@
+import { isModelTableAccess, type RuntimeModelExecutionPolicy } from "../../runtime/config/model-execution-policy.js";
 import { isWebSetupProvider, webSetupProviderChoiceMessage, type WebSetupProvider } from "./setup-provider-choice.js";
 import { modelProviderCredentialEnvironment, requireSupportedSetupModel } from "../../model-gateway/providers/setup-descriptors.js";
 import { readSetupChatGptAccountRef } from "./chatgpt-setup-binding.js";
@@ -8,7 +9,7 @@ import {
 
 import { requireSetupPromptCacheProvider } from "../../../scripts/runtime-setup-prompt-cache.js";
 import { requireSetupReasoningSummaryProvider } from "../../model-gateway/providers/openai/setup-reasoning-summary.js";
-import { parseSetupModelOptions, type SetupModelOptions } from "../../../scripts/runtime-setup-model-options.js";
+import { parseSetupModelOptions, SetupExecutionPolicyError, type SetupModelOptions } from "../../../scripts/runtime-setup-model-options.js";
 import { defaultProviderAddress, supportsProviderAddress } from "../../../scripts/runtime-setup-provider-options.js";
 
 export class RuntimeSetupError extends Error {
@@ -26,6 +27,7 @@ export type RuntimeSetupInput = SetupModelOptions & Readonly<{
   accountRef?: string;
   model: string;
   contextWindowTokens?: number;
+  tablesAccess?: RuntimeModelExecutionPolicy["tables"] | "default";
   baseUrl?: string;
   apiKey?: string;
   deferActivation?: boolean;
@@ -86,13 +88,18 @@ export function parseRuntimeSetupInput(
       "Context window must be a positive whole number of tokens.",
     );
   }
+  const tablesAccess = body?.tablesAccess;
+  if (tablesAccess !== undefined && tablesAccess !== "default" && !isModelTableAccess(tablesAccess))
+    throw new RuntimeSetupError("invalid_setup_tables_access", "Choose enabled, disabled or default for Tables access.");
+  const provider = readSetupString(body?.provider);
   let modelOptions: SetupModelOptions;
   try {
-    modelOptions = parseSetupModelOptions(body ?? {});
+    modelOptions = parseSetupModelOptions(body ?? {}, provider);
   } catch (error) {
+    if (error instanceof SetupExecutionPolicyError)
+      throw new RuntimeSetupError("invalid_setup_execution_policy", error.message);
     throw new RuntimeSetupError("invalid_setup_reasoning", (error as Error).message);
   }
-  const provider = readSetupString(body?.provider);
   if (!isWebSetupProvider(provider)) {
     throw new RuntimeSetupError(
       "invalid_setup_provider",
@@ -156,6 +163,7 @@ export function parseRuntimeSetupInput(
   }
   return {
     ...modelOptions,
+    ...(tablesAccess !== undefined ? { tablesAccess } : {}),
     provider,
     ...(accountRef ? { accountRef } : {}),
     model,

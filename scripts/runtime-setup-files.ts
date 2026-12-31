@@ -5,9 +5,9 @@ import { dirname, join, resolve } from "node:path";
 
 import { defaultProviderAddress, parseProviderCredentialEnvironment } from "./runtime-setup-provider-options.js";
 import { applySetupPromptCache } from "./runtime-setup-prompt-cache.js";
-import { getModelProviderSetupDescriptor, modelProviderCredentialEnvironment } from "../src/model-gateway/providers/setup-descriptors.js";
+import { getModelProviderSetupDescriptor, modelProviderCredentialEnvironment, setupContextWindowTokens } from "../src/model-gateway/providers/setup-descriptors.js";
 import { applySetupReasoningSummary } from "../src/model-gateway/providers/openai/setup-reasoning-summary.js";
-import { buildSetupModelReasoning, type SetupModelOptions } from "./runtime-setup-model-options.js";
+import { buildSetupModelReasoning, parseSetupExecutionPolicy, type SetupModelOptions } from "./runtime-setup-model-options.js";
 
 export type Provider = string;
 export type JsonObject = Record<string, unknown>;
@@ -137,7 +137,8 @@ export function buildModelConfig(
     : {};
   const shouldApplyOllamaSetupCalibration = provider === "ollama";
   const defaults = getModelProviderSetupDescriptor(provider)?.profileDefaults ?? {};
-  const resolvedContextWindowTokens = contextWindowTokens ?? defaults.contextWindowTokens;
+  const resolvedContextWindowTokens = contextWindowTokens ?? setupContextWindowTokens(provider, model);
+  const executionPolicy = parseSetupExecutionPolicy(modelOptions.executionPolicy, provider) ?? defaults.executionPolicy;
   const modelConfig = {
     ...template,
     ...(defaults.supportsThinking === undefined ? {} : { supportsThinking: defaults.supportsThinking }),
@@ -170,13 +171,7 @@ export function buildModelConfig(
     ...(resolvedContextWindowTokens !== undefined
       ? { contextWindowTokens: parseContextWindowTokens(resolvedContextWindowTokens) }
       : {}),
-    ...(defaults.executionPolicy
-      ? {
-          execution: {
-            policy: defaults.executionPolicy,
-          },
-        }
-      : {}),
+    ...(executionPolicy ? { execution: { policy: executionPolicy } } : {}),
     context: {
       ...context,
       ...(shouldApplyOllamaSetupCalibration

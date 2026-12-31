@@ -76,6 +76,37 @@ describe("llama.cpp first-class setup", () => {
     })).rejects.toMatchObject({ code: "setup_configuration_changed" });
   });
 
+  describe.each([
+    { mode: "tokens", tokens: 0 },
+    { mode: "tokens", tokens: 128 },
+    { mode: "server-default" },
+  ])("editing a draft with budget %j", (reasoningBudget) => {
+    test.each([true, false])("clears the override with supportsThinking=%s", async (supportsThinking) => {
+      const connection = {
+        provider: "llamacpp", model: "local-gemma", executionPolicy: "execution-agent-v1",
+        tablesAccess: "disabled", deferActivation: true,
+      };
+      const initial = await setup.save({ ...connection, supportsThinking: true, reasoningBudget });
+      expect(initial.setup.existingModel?.reasoningBudget).toEqual(reasoningBudget);
+      await setup.save({
+        ...connection, supportsThinking, connectionRevision: initial.setup.editableConnection!.revision,
+      });
+      const reopened = await setup.status();
+      expect(reopened.existingModel).toMatchObject({
+        supportsThinking, executionPolicy: connection.executionPolicy, tablesAccess: "disabled",
+      });
+      expect(reopened.existingModel?.reasoningBudget).toBeUndefined();
+      const saved = loadRuntimeConfig({ rootDir, configPath }).models!.profiles!.default;
+      expect(saved.supportsThinking).toBe(supportsThinking);
+      expect(saved.generation?.reasoningBudget).toBeUndefined();
+      const restored = await setup.save({
+        ...connection, supportsThinking: true, reasoningBudget, connectionRevision: reopened.editableConnection!.revision,
+      });
+      expect(restored.setup.existingModel?.reasoningBudget).toEqual(reasoningBudget);
+      expect(activated).not.toHaveBeenCalled();
+    });
+  });
+
   test("stores an optional key under its isolated binding and completes missing bound credentials", async () => {
     const keyName = isolatedProviderCredentialName("llamacpp");
     const result = await setup.save({

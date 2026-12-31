@@ -105,6 +105,20 @@ describe("contextual configuration summaries", () => {
     expect(h.summary.innerHTML).toContain(">2</dd>");
   });
 
+  test("review does not confirm a post-restart refresh when only the dashboard loaded", async () => {
+    const h = dashboardDom();
+    const load = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+    const workspace = createConfigWorkspace({ dom: h.dom,
+      loadDashboard: async () => ({ dashboard: state().configDashboard }),
+      saveFile: vi.fn(), memorySetup: { load }, memoryManagement: { load: vi.fn() },
+      recordControlEvent: vi.fn(), confirmDiscard: () => true, eventTarget: { document: {} },
+    });
+    await expect(workspace.load({ requireMemoryRefresh: true })).resolves.toBe(false);
+    expect(load).toHaveBeenCalledWith({ afterRestart: true });
+    expect(h.dom.configStatus.textContent).toContain("verify memory settings");
+    await expect(workspace.load({ requireMemoryRefresh: true })).resolves.toBe(true);
+  });
+
   test("cleared environment loads discard old counts before the replacement arrives", async () => {
     const h = dashboardDom();
     let complete!: (value: unknown) => void;

@@ -1,4 +1,5 @@
 import { escapeHtml, formatTime } from "../../lib/text-format.js";
+import { workspaceIcon } from "../workspace-icon.js";
 
 function isAutomationDraft(item) {
   return !item.publishedRevision;
@@ -16,29 +17,46 @@ function automationUpdatedTime(item) {
   return Number.isFinite(timestamp) ? timestamp : 0;
 }
 
-function renderAutomationRows(entries) {
-  return `<div class="automation-list" aria-label="Automations">${entries.map((item) => {
-    const status = automationStatus(item);
-    const updatedAt = formatTime(item.updatedAt) || "—";
-    return `<button type="button" class="automation-list-item" data-select-automation="${escapeHtml(item.id)}"><strong dir="auto">${escapeHtml(item.title || "ABot Automation")}</strong><span class="automation-list-state" data-state="${status.toLowerCase()}">${status}</span><small>Last edited ${escapeHtml(updatedAt)}<br>Draft ${escapeHtml(item.draftRevision || 0)} · Published ${escapeHtml(item.publishedRevision || "—")}</small><small>${item.latestRunId ? "Open to see the latest run" : "No runs yet"}</small></button>`;
-  }).join("")}</div>`;
+function renderAutomationRow(item) {
+  const status = automationStatus(item);
+  const updatedAt = formatTime(item.updatedAt) || "—";
+  const revisions = [`Draft ${item.draftRevision || 0}`];
+  if (item.publishedRevision) revisions.push(`Published ${item.publishedRevision}`);
+  revisions.push(item.latestRunId ? "Has runs" : "No runs yet");
+  return `<button type="button" class="automation-library-row automation-list-item" data-select-automation="${escapeHtml(item.id)}">
+    ${workspaceIcon("workflow")}
+    <span class="automation-library-copy">
+      <strong dir="auto">${escapeHtml(item.title || "ABot Automation")}</strong>
+      <span>${escapeHtml(revisions.join(" · "))}</span>
+    </span>
+    <span class="automation-list-state" data-state="${status.toLowerCase()}">${status}</span>
+    <small class="automation-list-updated"><span class="sr-only">Last edited </span>${escapeHtml(updatedAt)}</small>
+    ${workspaceIcon("down")}
+  </button>`;
 }
 
 function renderAutomationGroup(entries, name, title) {
   if (!entries.length) return "";
   return `<section class="automation-list-group" data-automation-list-group="${name}" aria-labelledby="automation-${name}-title">
     <h4 id="automation-${name}-title">${title} <span>${entries.length}</span></h4>
-    ${renderAutomationRows(entries)}
+    ${entries.map(renderAutomationRow).join("")}
   </section>`;
 }
 
 function renderAutomationEntries(entries, archived) {
-  if (!entries.length) return `<div class="automation-empty">${archived ? "No archived automations." : "Describe what you want to automate in a chat, or build the steps manually. You can start with a tool or an agent."}</div>`;
-  if (archived) return renderAutomationRows(entries);
+  const empty = archived ? "No archived automations." : "Create your first automation or choose a template.";
+  if (!entries.length) return `<div class="automation-empty">${empty}</div>`;
+  if (archived) return renderAutomationGroup(entries, "archived", "Archived");
   const published = entries.filter((item) => !isAutomationDraft(item));
   const drafts = entries.filter(isAutomationDraft);
   return renderAutomationGroup(published, "published", "Published")
     + renderAutomationGroup(drafts, "drafts", "Drafts");
+}
+
+function renderListFeedback(snapshot, count) {
+  const message = snapshot.error || (snapshot.loading ? "Loading automations…" : "");
+  const label = message || `${count} ${count === 1 ? "automation" : "automations"}`;
+  return `<p class="${message ? "automation-feedback" : "sr-only"}" role="status" aria-live="polite" data-tone="${snapshot.error ? "error" : ""}">${escapeHtml(label)}</p>`;
 }
 
 export function renderAutomationList(snapshot, { archived = false } = {}) {
@@ -46,13 +64,15 @@ export function renderAutomationList(snapshot, { archived = false } = {}) {
   const entries = all.filter((item) => (item.status === "archived") === archived)
     .sort((left, right) => automationUpdatedTime(right) - automationUpdatedTime(left));
   const archivedCount = all.filter((item) => item.status === "archived").length;
-  return `<div class="automation-workspace">
-    <section class="automation-list-panel" aria-labelledby="automation-list-title">
-    <div class="automation-heading"><div><span class="automation-kicker">ABot Studio</span><h3 id="automation-list-title">Automations</h3><p>Build a sequence of tools and agents. Runs finish with a saved report.</p></div>
-      <div class="automation-actions"><button type="button" data-action="refresh">Refresh</button><button type="button" data-action="create">Build manually</button><button type="button" class="automation-primary" data-action="describe">Describe your automation</button></div></div>
-    <p class="automation-feedback" role="status" aria-live="polite" data-tone="${snapshot.error ? "error" : ""}">${escapeHtml(snapshot.error || (snapshot.loading ? "Loading automations…" : `${entries.length} ${entries.length === 1 ? "automation" : "automations"}`))}</p>
-    <div class="automation-list-filters" role="group" aria-label="Automation status"><button type="button" data-automation-list-filter="current" aria-pressed="${!archived}">Current</button><button type="button" data-automation-list-filter="archived" aria-pressed="${archived}">Archived${archivedCount ? ` · ${archivedCount}` : ""}</button></div>
+  return `<section class="automation-list-panel" aria-label="Automations">
+    <div class="automation-list-toolbar">
+      <div class="automation-list-filters" role="group" aria-label="Automation status">
+        <button type="button" class="workspace-link" data-automation-list-filter="current" aria-pressed="${!archived}">Current</button>
+        <button type="button" class="workspace-link" data-automation-list-filter="archived" aria-pressed="${archived}">Archived${archivedCount ? ` · ${archivedCount}` : ""}</button>
+      </div>
+      <button type="button" class="workspace-link" data-action="refresh" aria-label="Refresh automations" title="Refresh automations">${workspaceIcon("refresh")}</button>
+    </div>
+    ${renderListFeedback(snapshot, entries.length)}
     ${renderAutomationEntries(entries, archived)}
-    </section>
-  </div>`;
+  </section>`;
 }

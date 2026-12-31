@@ -25,6 +25,21 @@ describe("saved embedding profile cards", () => {
     expect(h.saveProfile).not.toHaveBeenCalled();
   });
 
+  test("closing a new profile restores the selected model without saving or enabling", async () => {
+    const h = await harness();
+    h.choose("cpp-qwen");
+    expect(h.field("events").attributes.get("role")).toBe("switch");
+    h.fillDraft("An unsaved profile", "ollama");
+    expect(h.element("[data-memory-dialog]").open).toBe(true);
+    h.clickSelector("[data-memory-dialog-close]");
+    expect(h.root.querySelector("[data-memory-dialog]")).toBeNull();
+    expect(h.field("provider").value).toBe("cpp");
+    expect(h.field("model").value).toBe("qwen3-embedding:0.6b");
+    expect(h.saveProfile).not.toHaveBeenCalled();
+    expect(h.enableMemory).not.toHaveBeenCalled();
+    expect(h.discoverModels).not.toHaveBeenCalled();
+  });
+
   test("new profile opens an editable blank name/model and cannot activate before it is saved", async () => {
     const h = await harness();
     h.choose("cpp-qwen");

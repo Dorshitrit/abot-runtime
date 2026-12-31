@@ -50,7 +50,8 @@ test("wide Calendar highlights the next event and separates disconnect confirmat
   expect(api.disconnect).not.toHaveBeenCalled();
   panel.querySelector(".home-account-danger")!.dispatch("click");
   expect(panel.textContent).not.toContain("Design review");
-  await vi.waitFor(() => expect(panel.textContent).toContain("Connect Google Calendar"));
+  await vi.waitFor(() => expect(panel.querySelector(".home-account-connect")?.getAttribute("aria-label")).toBe("Connect Google Calendar"));
+  expect(panel.querySelector(".home-account-connect")?.textContent).toBe("Connect");
   expect(panel.querySelector(".home-account-detail")?.textContent).toBe("Read-only access to your calendar.");
   expect(api.disconnect).toHaveBeenCalledWith("calendar-a");
 });
@@ -225,7 +226,7 @@ test("Calendar cancels its own pending consent when the Home workspace closes", 
   api.status.mockResolvedValue({ ...connected, connected: false, phase: "pending" });
   api.connect.mockResolvedValue({ attemptId: "calendar-attempt", authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth?state=demo" });
   service.update(home);
-  await vi.waitFor(() => expect(panel.textContent).toContain("Connect Google Calendar"));
+  await vi.waitFor(() => expect(panel.querySelector(".home-account-connect")?.getAttribute("aria-label")).toBe("Connect Google Calendar"));
   panel.querySelector("button")!.dispatch("click");
   const wizard = documentRoot.body.querySelector(".google-calendar-setup")!;
   wizard.querySelector("[data-file-step]")!.dispatch("click");

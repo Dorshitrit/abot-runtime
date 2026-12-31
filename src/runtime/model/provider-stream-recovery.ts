@@ -3,9 +3,16 @@ import { isProviderStreamDisconnectionError } from "../../model-gateway/protocol
 import { traceDebug } from "../observability/debug-logger.js";
 import type { ModelGatewayInvokeParams } from "../ports.js";
 import { StreamArrayRepetition, type StreamRepetitionPolicy } from "./stream-array-repetition.js";
+import { StreamReasoningRepetition } from "./stream-reasoning-repetition.js";
 
 type ProviderStreamRecoveryInput<T> = Readonly<{
-  invoke(stream: Pick<ModelGatewayInvokeParams, "abortSignal" | "onToken">): Promise<T>;
+  invoke(
+    stream: Pick<ModelGatewayInvokeParams, "abortSignal" | "onToken" | "onThinking">,
+    afterReasoningLoop: boolean,
+  ): Promise<T>;
+  onThinking(delta: string): void;
+  streamsFullReasoning?: boolean;
+  onReasoningProgress(): void;
   streamRepetition?: StreamRepetitionPolicy;
   signal: AbortSignal;
   assertCurrent(): void;
@@ -14,31 +21,49 @@ type ProviderStreamRecoveryInput<T> = Readonly<{
 }>;
 
 class RepetitiveProviderOutput extends ModelGatewayInvocationError {
-  constructor() {
-    super("stream", "provider_stream_repetitive_output");
+  constructor(readonly reason: "provider_stream_repetitive_output" | "provider_stream_reasoning_loop") {
+    super("stream", reason);
   }
 }
 
+function needsStreamObserver<T>(input: ProviderStreamRecoveryInput<T>): boolean {
+  return input.streamsFullReasoning === true || input.streamRepetition !== undefined;
+}
+
 /** A local cutoff must never cancel the step or let a buffered response reach acceptance. */
-async function invokeStreamAttempt<T>(input: ProviderStreamRecoveryInput<T>): Promise<T> {
-  if (!input.streamRepetition) return input.invoke({ abortSignal: input.signal });
+async function invokeStreamAttempt<T>(input: ProviderStreamRecoveryInput<T>, afterReasoningLoop = false): Promise<T> {
+  if (!needsStreamObserver(input))
+    return input.invoke({ abortSignal: input.signal, onThinking: input.onThinking }, false);
   const cutoff = new AbortController();
   const abortSignal = AbortSignal.any([input.signal, cutoff.signal]);
   const startedAt = Date.now();
-  const observer = new StreamArrayRepetition(input.streamRepetition, (count, bound) => {
+  let reasoning = input.streamsFullReasoning ? new StreamReasoningRepetition(input.onReasoningProgress) : undefined;
+  const observer = input.streamRepetition && new StreamArrayRepetition(input.streamRepetition, (count, bound) => {
     traceDebug("runtime.model", "provider_stream.repetition", {
       ...input.identity, count, elapsedMs: Date.now() - startedAt,
       action: bound ? "cancel_attempt" : "observe",
     });
-    if (bound) cutoff.abort(new RepetitiveProviderOutput());
+    if (bound) cutoff.abort(new RepetitiveProviderOutput("provider_stream_repetitive_output"));
   });
   try {
     const result = await input.invoke({
       abortSignal,
-      onToken: (delta) => {
-        if (!abortSignal.aborted) observer.accept(delta);
+      onThinking: (delta) => {
+        if (abortSignal.aborted) return;
+        input.onThinking(delta);
+        const words = reasoning?.accept(delta);
+        if (words === undefined) return;
+        traceDebug("runtime.model", "provider_stream.reasoning_loop", {
+          ...input.identity, words, elapsedMs: Date.now() - startedAt, action: "cancel_attempt",
+        });
+        cutoff.abort(new RepetitiveProviderOutput("provider_stream_reasoning_loop"));
       },
-    });
+      onToken: (delta) => {
+        if (abortSignal.aborted || !delta) return;
+        reasoning = undefined;
+        observer?.accept(delta);
+      },
+    }, afterReasoningLoop);
     abortSignal.throwIfAborted();
     return result;
   } catch (error) {
@@ -79,8 +104,8 @@ export class ProviderStreamRecovery {
       this.attempted = true;
       input.onRetry();
       traceDebug("runtime.model", "provider_stream.retry_started", input.identity);
+      return this.retry(input, error instanceof RepetitiveProviderOutput && error.reason === "provider_stream_reasoning_loop");
     }
-    return this.retry(input);
   }
 
   private canRetryProviderStream(error: unknown): boolean {
@@ -88,12 +113,12 @@ export class ProviderStreamRecovery {
     return error instanceof RepetitiveProviderOutput || isProviderStreamDisconnectionError(error);
   }
 
-  private async retry<T>(input: ProviderStreamRecoveryInput<T>): Promise<T> {
+  private async retry<T>(input: ProviderStreamRecoveryInput<T>, afterReasoningLoop: boolean): Promise<T> {
     try {
       await waitForProviderRetry(input.signal);
       input.signal.throwIfAborted();
       input.assertCurrent();
-      const result = await invokeStreamAttempt(input);
+      const result = await invokeStreamAttempt(input, afterReasoningLoop);
       input.signal.throwIfAborted();
       traceDebug("runtime.model", "provider_stream.recovered", input.identity);
       return result;

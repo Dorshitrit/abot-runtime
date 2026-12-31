@@ -1,0 +1,23 @@
+.model-provider-icon {
+  display: inline-grid;
+  flex: none;
+  width: var(--provider-icon-size, 20px);
+  height: var(--provider-icon-size, 20px);
+  place-items: center;
+  color: var(--text);
+}
+.model-provider-icon svg,
+.model-provider-icon .chatgpt-provider-logo {
+  width: 100%;
+  height: 100%;
+}
+.model-provider-icon .chatgpt-provider-logo {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #000;
+}
+.model-provider-icon .chatgpt-logo {
+  width: 85%;
+  height: 85%;
+}

@@ -7,7 +7,7 @@ export function createRuntimeConfigActivation({
   getEnvironmentId,
   onAppliedSettled = () => true,
 }) {
-  if (!root?.ownerDocument) return { markPending() {}, markApplied() {} };
+  if (!root?.ownerDocument) return { markPending() {}, markApplied() {}, reviewPending() {} };
   const panel = root.ownerDocument.createElement("section");
   panel.className = "runtime-config-activation";
   panel.setAttribute("aria-label", "Restart runtime with saved configuration");
@@ -18,12 +18,36 @@ export function createRuntimeConfigActivation({
   root.append(panel);
   let busy = false;
 
-  function markPending() {
+  let memoryPending = false;
+  let otherPending = false;
+
+  function markPending(scope) {
+    if (scope === "memory") memoryPending = true;
+    else otherPending = true;
     status.textContent = "Changes saved. Restart to apply them.";
     button.textContent = "Apply & restart";
   }
 
+  function setMemoryPending(pending) {
+    if (busy || memoryPending === pending) return;
+    if (pending) return markPending("memory");
+    memoryPending = false;
+    if (otherPending) return;
+    status.textContent = "Restart with saved settings across environments when idle.";
+    button.textContent = "Restart runtime";
+  }
+
+  function reviewPending() {
+    if (busy) return;
+    button.textContent = "Apply & restart";
+    status.textContent = "Restart to apply these changes and all other saved settings across environments when idle.";
+    button.focus();
+    panel.scrollIntoView?.({ block: "nearest" });
+  }
+
   function markApplied() {
+    memoryPending = false;
+    otherPending = false;
     status.textContent = "Saved changes are now active.";
     button.textContent = "Restart runtime";
   }
@@ -37,10 +61,10 @@ export function createRuntimeConfigActivation({
     button.disabled = true;
     status.textContent = "Restarting with saved settings…";
     try {
-      const activated = await restartSavedConfiguration(workspace, environment);
-      if (!activated) return;
+      const result = await restartSavedConfiguration(workspace, environment);
+      if (!result?.activated) return;
       if (environment !== getEnvironmentId()) return;
-      const settled = await onAppliedSettled();
+      const settled = await onAppliedSettled(result);
       if (settled !== false) return;
       if (environment !== getEnvironmentId()) return;
       status.textContent =
@@ -57,6 +81,7 @@ export function createRuntimeConfigActivation({
 
   async function restartSavedConfiguration(workspace, environment) {
     let activated = false;
+    let refreshed = false;
     try {
       const result = await apply();
       if (environment !== getEnvironmentId()) return;
@@ -67,7 +92,7 @@ export function createRuntimeConfigActivation({
         return;
       }
       activated = true;
-      const refreshed = await refresh();
+      refreshed = await refresh() !== false;
       if (environment !== getEnvironmentId()) return;
       status.textContent =
         refreshed === false
@@ -85,7 +110,11 @@ export function createRuntimeConfigActivation({
             : "The runtime could not restart. Try again.";
       }
     } finally {
-      if (activated) button.textContent = "Restart runtime";
+      if (activated) {
+        memoryPending = false;
+        otherPending = false;
+        button.textContent = "Restart runtime";
+      }
       workspace.endExternalRuntimeMutation();
       if (environment !== getEnvironmentId()) {
         status.textContent =
@@ -93,9 +122,9 @@ export function createRuntimeConfigActivation({
         button.textContent = "Restart runtime";
       }
     }
-    return activated;
+    return { activated, refreshed };
   }
 
   button.addEventListener("click", applySavedConfiguration);
-  return { markPending, markApplied };
+  return { markPending, markApplied, reviewPending, setMemoryPending };
 }

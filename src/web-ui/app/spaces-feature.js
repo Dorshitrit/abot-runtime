@@ -1,8 +1,9 @@
 import { mountSpacesWorkspace } from "./components/spaces/workspace.js";
+import { bindViewTabControls } from "./components/view-tabs.js";
 import { createSpaceArchive } from "./components/spaces/archive.js";
 import { createSpaceSpec } from "./components/spaces/spec.js";
 import { createSpaceDialog, showSpaceInvitation } from "./components/spaces/dialog.js";
-import { renderSpaceMembers, spaceElement, updateSpaceTranscript } from "./components/spaces/discussion.js";
+import { renderSpaceMembers, spaceElement, spaceInitial, updateSpaceTranscript } from "./components/spaces/discussion.js";
 import { requestSpace } from "./services/spaces-client.js";
 import { readSpaceDraft, spaceRequestId, writeSpaceDraft } from "./services/spaces-drafts.js";
 
@@ -49,7 +50,8 @@ export function createSpacesFeature({ dom, shell, read = requestSpace }) {
     tab = next;
     for (const control of root.querySelectorAll("[data-view]")) {
       const selected = control.dataset.view === next;
-      control.setAttribute("aria-pressed", String(selected));
+      control.setAttribute("aria-selected", String(selected));
+      control.tabIndex = selected ? 0 : -1;
       ui(control.dataset.view).hidden = !selected;
     }
     clearError();
@@ -58,9 +60,8 @@ export function createSpacesFeature({ dom, shell, read = requestSpace }) {
     if (next === "history" && spaceId) void history.list();
     if (next === "spec" && spaceId) void spec.list();
   }
-  function showParticipants(open) {
-    ui("room").classList.toggle("show-members", open);
-    ui("participants").setAttribute("aria-expanded", String(open));
+  function closeParticipants() {
+    if (ui("members").open) ui("members").close();
   }
   function resetSelection(id) {
     clearTimeout(nextPoll);
@@ -72,9 +73,11 @@ export function createSpacesFeature({ dom, shell, read = requestSpace }) {
     ui("feed").replaceChildren();
     ui("draft").value = "";
     ui("room").hidden = true;
+    ui("actions").hidden = true;
+    ui("name").textContent = ui("picker").selectedOptions?.[0]?.textContent || "";
     ui("empty").hidden = false;
     ui("welcome").textContent = "Loading spaces…";
-    showParticipants(false);
+    closeParticipants();
     selectView("discussion");
   }
   function selectSpace(id) {
@@ -92,17 +95,21 @@ export function createSpacesFeature({ dom, shell, read = requestSpace }) {
     const ownerName = result.space.ownerName;
     state = result;
     ui("room").hidden = false;
+    ui("actions").hidden = false;
     ui("empty").hidden = true;
     ui("name").textContent = result.space.name;
-    ui("status").textContent = current() ? "1 active discussion" : "No active discussion";
+    ui("picker").title = result.space.name;
     ui("topic").textContent = result.discussion?.title || "";
     ui("by").textContent = ownerName;
+    ui("initial").textContent = spaceInitial(ownerName);
     ui("ended").hidden = Boolean(current());
-    for (const name of ["timeline", "composer", "stop"]) ui(name).hidden = !current();
+    for (const name of ["timeline", "composer", "discussion-head"]) ui(name).hidden = !current();
     const members = JSON.stringify(result.members);
     if (members !== memberFingerprint) {
-      renderSpaceMembers(ui("roster"), result.members, replaceInvitation);
-      ui("count").textContent = String(result.members.length);
+      renderSpaceMembers(ui("roster"), result.members, replaceInvitation, ui("preview"));
+      const count = result.members.length;
+      ui("count").textContent = count === 1 ? "1 participant" : count + " participants";
+      ui("participants").setAttribute("aria-label", "Participants (" + count + ")");
       memberFingerprint = members;
     }
     if (different) {
@@ -226,6 +233,7 @@ export function createSpacesFeature({ dom, shell, read = requestSpace }) {
     } });
   }
   function openInvite() {
+    closeParticipants();
     const selected = spaceId;
     dialog.open({ title: "Add an agent", description: "Choose a name and copy the invitation into the agent’s own chat.",
       fields: [{ key: "name", label: "Agent display name", limit: 40 }], submitLabel: "Create invitation",
@@ -235,6 +243,7 @@ export function createSpacesFeature({ dom, shell, read = requestSpace }) {
       }, onResult: showSpaceInvitation });
   }
   function replaceInvitation(member) {
+    closeParticipants();
     const selected = spaceId;
     dialog.open({ title: "Replace invitation?", description: "The previous unused invitation for " + member.name + " will stop working.",
       fields: [], submitLabel: "Replace invitation", submit: async () => {
@@ -270,10 +279,14 @@ export function createSpacesFeature({ dom, shell, read = requestSpace }) {
     dialog.close();
     void selectSpace(ui("picker").value);
   });
-  for (const control of root.querySelectorAll("[data-view]")) control.addEventListener("click", () => selectView(control.dataset.view));
+  bindViewTabControls([...root.querySelectorAll("[data-view]")], (control, keyboard) => {
+    selectView(control.dataset.view);
+    if (keyboard) control.focus();
+  });
   for (const [name, handler] of Object.entries({ create: openCreate, invite: openInvite, start: openStart, stop: openFinish, send, older: olderMessages })) ui(name).addEventListener("click", handler);
-  ui("participants").addEventListener("click", () => showParticipants(ui("participants").getAttribute("aria-expanded") !== "true"));
-  ui("close-members").addEventListener("click", () => { showParticipants(false); ui("participants").focus(); });
+  ui("participants").addEventListener("click", () => ui("members").showModal());
+  ui("close-members").addEventListener("click", closeParticipants);
+  ui("invite-member").addEventListener("click", openInvite);
   ui("draft").addEventListener("input", () => {
     writeSpaceDraft({ text: ui("draft").value }, "message", spaceId, current());
     updateSend();

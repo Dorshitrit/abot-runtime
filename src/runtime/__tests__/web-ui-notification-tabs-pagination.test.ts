@@ -23,14 +23,16 @@ function tabFixture() {
   const root = new NotificationElement("section");
   const inboxTab = new NotificationElement("button");
   const settingsTab = new NotificationElement("button");
+  const toolbar = new NotificationElement("div");
+  toolbar.className = "notifications-toolbar";
   const inbox = new NotificationElement("div");
   const settings = new NotificationElement("div");
   inboxTab.dataset.notificationTab = "notifications";
   settingsTab.dataset.notificationTab = "settings";
   inbox.dataset.notificationPanel = "notifications";
   settings.dataset.notificationPanel = "settings";
-  root.append(inboxTab, settingsTab, inbox, settings);
-  return { root, inboxTab, settingsTab, inbox, settings };
+  root.append(inboxTab, settingsTab, toolbar, inbox, settings);
+  return { root, inboxTab, settingsTab, toolbar, inbox, settings };
 }
 
 describe("notification workspace tabs", () => {
@@ -57,6 +59,16 @@ describe("notification workspace tabs", () => {
     expect(tabs.activate("unknown")).toBe(false);
     expect(f.settings.hidden).toBe(false);
     expect(f.settingsTab.focus).not.toHaveBeenCalled();
+  });
+
+  test("keeps filters and inbox actions out of Settings", () => {
+    const f = tabFixture();
+    createNotificationTabs(f.root);
+    expect(f.toolbar.hidden).toBe(false);
+    f.settingsTab.dispatch("click");
+    expect(f.toolbar.hidden).toBe(true);
+    f.settingsTab.dispatch("keydown", { key: "Home", preventDefault: vi.fn() });
+    expect(f.toolbar.hidden).toBe(false);
   });
 
   test("keyboard selection wraps, supports Home and End, and moves focus", () => {

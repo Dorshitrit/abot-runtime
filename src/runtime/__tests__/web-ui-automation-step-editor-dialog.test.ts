@@ -52,7 +52,7 @@ function fixture(leaf: Record<string, unknown> = agent, operations: Record<strin
   });
   function open() {
     root.querySelector('[data-automation-node="agent-one"]')!.dispatch("click");
-    root.querySelector('[data-action="edit-step"]')!.dispatch("click");
+    root.querySelector("[data-step-expand]")!.dispatch("click");
     return document.body.querySelector("dialog")!;
   }
   return { root, document, snapshot, workspace, saveNode, open,
@@ -75,12 +75,17 @@ describe("automation step preview and modal editor", () => {
     expect(markup).not.toContain("<form");
   });
 
-  it("opens only a preview on card click, then opens the body-mounted modal explicitly", () => {
+  it("edits in the dock on card click, retaining the form when expanded", () => {
     const { root, document } = fixture();
     root.querySelector('[data-automation-node="agent-one"]')!.dispatch("click");
     expect(root.querySelector(".automation-step-preview")).not.toBeNull();
-    expect(document.body.querySelector("dialog")).toBeNull();
-    root.querySelector('[data-action="edit-step"]')!.dispatch("click");
+    const dock = root.querySelector(".automation-step-dock")!;
+    const prompt = dock.querySelector('[name="prompt"]')!;
+    prompt.value = "Keep this prompt";
+    prompt.dispatch("input");
+    dock.querySelector("[data-step-expand]")!.dispatch("click");
+    expect(document.body.querySelector("dialog")).toBe(dock);
+    expect(dock.querySelector('[name="prompt"]')!.value).toBe("Keep this prompt");
     const dialog = document.body.querySelector("dialog")!;
     expect(dialog.open).toBe(true);
     expect(dialog.querySelector('[data-step-direction="-1"]')!.attributes.get("aria-label")).toBe("Previous step");
@@ -89,6 +94,72 @@ describe("automation step preview and modal editor", () => {
     expect(dialog.parentElement).toBe(document.body);
     expect(root.contains(dialog)).toBe(false);
     expect(document.activeElement).toBe(dialog.querySelector('[name="title"]'));
+  });
+
+  it("retains a docked draft through refresh and guards dismissal before returning to the graph", () => {
+    const { root, snapshot, workspace, document, saveNode } = fixture();
+    root.querySelector('[data-automation-node="agent-one"]')!.dispatch("click");
+    const dock = root.querySelector(".automation-step-dock")!;
+    const field = dock.querySelector('[name="prompt"]')!;
+    field.value = "Unsaved instructions";
+    field.dispatch("input");
+    field.focus();
+    workspace.render({ ...snapshot, feedback: "Run finished." });
+    expect(root.querySelector(".automation-step-dock")).toBe(dock);
+    expect(document.activeElement).toBe(field);
+    root.querySelector('[data-action="show-settings"]')!.dispatch("click");
+    expect(dock.querySelector("[data-step-discard]")!.hidden).toBe(false);
+    expect(root.querySelector(".studio-settings")!.hidden).toBe(true);
+    dock.querySelector("[data-step-keep]")!.dispatch("click");
+    expect(field.value).toBe("Unsaved instructions");
+    dock.querySelector("[data-step-close]")!.dispatch("click");
+    dock.querySelector("[data-step-discard-confirm]")!.dispatch("click");
+    expect(root.querySelector(".automation-step-dock")).toBeNull();
+    expect(root.querySelector('[id="studio-step-panel"]')).toBeNull();
+    expect(snapshot.selectedNodeId).toBe("");
+    expect(saveNode).not.toHaveBeenCalled();
+  });
+
+  it("switches between workflow and trigger settings and only shows applicable fields", async () => {
+    const { root, workspace, saveNode } = fixture();
+    root.querySelector(".automation-origin")!.dispatch("click");
+    expect(root.querySelector(".studio-settings")!.hidden).toBe(false);
+    expect(root.querySelector(".automation-editor-layout")!.hidden).toBe(true);
+    const trigger = root.querySelector('[name="triggerKind"]')!;
+    const visible = (name: string) => !root.querySelector(`[name="${name}"]`)!.closest("label")!.hidden;
+    expect(visible("weekdays")).toBe(false);
+    trigger.value = "weekly";
+    trigger.dispatch("change");
+    expect(visible("weekdays")).toBe(true);
+    expect(visible("triggerValue")).toBe(true);
+    expect(visible("dayOfMonth")).toBe(false);
+    trigger.value = "folder";
+    trigger.dispatch("change");
+    expect(visible("checkEveryMinutes")).toBe(true);
+    expect(visible("triggerValue")).toBe(false);
+    expect(workspace.isDirty()).toBe(true);
+    root.querySelector('[data-action="editor"]')!.dispatch("click");
+    await vi.waitFor(() => expect(root.querySelector(".automation-editor-layout")!.hidden).toBe(false));
+    expect(workspace.isDirty()).toBe(false);
+    expect(saveNode).not.toHaveBeenCalled();
+  });
+
+  it("only offers moving an existing step when picking an explicit insertion point", () => {
+    const { root } = fixture();
+    root.querySelector('[data-automation-node="agent-one"]')!.dispatch("click");
+    const panel = root.querySelector('[id="studio-step-panel"]')!;
+    const picker = root.querySelector(".studio-palette")!;
+    const move = root.querySelector('[data-action="move-to-slot"]')!;
+    expect(picker.hidden).toBe(true);
+    root.querySelector("[data-insert-parent]")!.dispatch("click");
+    expect(panel.hidden).toBe(true);
+    expect(picker.hidden).toBe(false);
+    expect(move.hidden).toBe(false);
+    root.querySelector('[data-action="close-palette"]')!.dispatch("click");
+    expect(panel.hidden).toBe(false);
+    root.querySelector('[data-action="add-step"]')!.dispatch("click");
+    expect(move.hidden).toBe(true);
+    expect(picker.hidden).toBe(false);
   });
 
   it("preserves the dirty form, focus and scroll across changed live snapshots", () => {
@@ -222,7 +293,7 @@ describe("automation step preview and modal editor", () => {
     expect(document.body.querySelector("dialog")).toBeNull();
   });
 
-  it("locks wheel, keyboard and reset for an open preview or modal, then restores zoom after the card closes", () => {
+  it("zooms the canvas independently while keeping keyboard input in the dock local", () => {
     const { root, document } = fixture();
     const viewport = () => {
       const element = root.querySelector("[data-camera-viewport]")!;
@@ -238,18 +309,19 @@ describe("automation step preview and modal editor", () => {
       for (const handler of root.listeners.get("wheel") || [])
         handler({ target: viewport(), deltaY, deltaMode: 0, clientX: 200, clientY: 200, preventDefault: vi.fn() });
     };
-    const expectLocked = () => {
-      key("+"); key("="); key("-"); key("0"); wheel(-120); wheel(120);
-      expect(root.querySelector("[data-camera-level]")!.textContent).toBe("120%");
-    };
     key("+");
     expect(root.querySelector("[data-camera-level]")!.textContent).toBe("120%");
     root.querySelector('[data-automation-node="agent-one"]')!.dispatch("click");
-    expectLocked();
-    root.querySelector('[data-action="edit-step"]')!.dispatch("click");
-    expectLocked();
+    const input = root.querySelector(".automation-step-dock")!.querySelector('[name="title"]')!;
+    for (const handler of root.listeners.get("keydown") || [])
+      handler({ target: input, key: "0", preventDefault: vi.fn() });
+    expect(root.querySelector("[data-camera-level]")!.textContent).toBe("120%");
+    key("0");
+    expect(root.querySelector("[data-camera-level]")!.textContent).toBe("100%");
+    key("="); key("-");
+    wheel(-120); wheel(120);
+    expect(document.body.querySelector("dialog")?.open).toBe(true);
     document.body.querySelector("dialog")!.dispatch("cancel");
-    expectLocked();
     root.querySelector('[data-select-node=""]')!.dispatch("click");
     key("0");
     expect(root.querySelector("[data-camera-level]")!.textContent).toBe("100%");

@@ -54,8 +54,10 @@ test("Add Model uses the selected provider type, carries the choice through revi
   await harness.wizard.open({ providerId: "local" });
   expect(harness.field("prompt-cache")).toBeNull();
   harness.input("model-id", "local-model");
+  harness.chooseRoute("execution-agent-v1");
   harness.click("next"); harness.click("finish");
   await harness.settled();
+  expect(harness.requests[1]).toMatchObject({ providerId: "local", executionPolicy: "execution-agent-v1" });
   expect(harness.requests[1]).not.toHaveProperty("promptCache");
 });
 
@@ -112,7 +114,10 @@ test("changing onboarding provider clears the previous opt-in before saving", as
   harness.click("back");
   harness.changeProvider("ollama"); harness.submit();
   expect(harness.container.innerHTML).not.toContain('data-runtime-setup-field="prompt-cache"');
-  harness.inputModel("local-fixture"); harness.submit();
+  harness.inputModel("local-fixture");
+  harness.chooseRoute("supervisor-worker-v1");
+  harness.submit();
   await harness.ready();
+  expect(harness.submissions[0]).toMatchObject({ provider: "ollama", executionPolicy: "supervisor-worker-v1" });
   expect(harness.submissions[0]).not.toHaveProperty("promptCache");
 });

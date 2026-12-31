@@ -1,3 +1,4 @@
+import { skillDiscoveryNames } from "./discovery-names.js";
 import type { ToolAvailabilityEntry } from "../../capabilities/tool-types.js";
 import type { KnowledgeSkillMetadata, KnowledgeSkillOperationReference, KnowledgeSkillStore } from "./store.js";
 
@@ -38,7 +39,9 @@ export function projectDiscoverableSkills(
   tools: readonly ToolAvailabilityEntry[] = [],
 ): readonly KnowledgeSkillMetadata[] {
   const available = new Set(tools.map(skillOperationKey));
-  return store.list()
+  const catalog = store.list();
+  const names = skillDiscoveryNames(store, catalog);
+  return catalog
     .filter(({ skillId }) => hasRequiredSkillOperations(store.getDiscoveryRequirements?.(skillId), available))
-    .map(({ skillId, name, description }) => ({ skillId, name, description }));
+    .map(({ skillId, name, description }) => ({ skillId, name: names.get(skillId) ?? name, description }));
 }

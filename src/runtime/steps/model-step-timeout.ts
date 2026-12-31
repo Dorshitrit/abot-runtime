@@ -24,8 +24,11 @@ export function createModelStepAbort(params: {
   modelStep: ModelStep;
   timeoutMs: number;
   timeoutReason: string;
+  reasoningLimitMs?: number;
+  onExtend?: (deadlineMs: number) => void;
 }): {
   signal: AbortSignal;
+  recordReasoningProgress: () => void;
   dispose: () => void;
 } {
   const controller = new AbortController();
@@ -41,14 +44,35 @@ export function createModelStepAbort(params: {
     });
   }
 
-  const timeout = setTimeout(() => {
+  // All provider attempts use the same monotonic clock. A retry alone earns no time.
+  const startedAt = performance.now();
+  let deadlineMs = params.timeoutMs;
+  const elapsedMs = () => Math.floor(performance.now() - startedAt);
+  function recordReasoningProgress(): void {
+    if (!params.reasoningLimitMs || controller.signal.aborted) return;
+    const elapsed = elapsedMs();
+    if (elapsed >= deadlineMs) return;
+    deadlineMs = Math.min(params.reasoningLimitMs, elapsed + params.timeoutMs);
+  }
+
+  // Only reschedule at the previous deadline, never for each incoming token.
+  function checkDeadline(): void {
+    if (controller.signal.aborted) return;
+    const remainingMs = deadlineMs - elapsedMs();
+    if (deadlineMs > params.timeoutMs && remainingMs > 0) {
+      params.onExtend?.(deadlineMs);
+      timeout = setTimeout(checkDeadline, remainingMs);
+      return;
+    }
     controller.abort(
-      new ModelStepTimeoutError(params.timeoutReason, params.modelStep, params.timeoutMs),
+      new ModelStepTimeoutError(params.timeoutReason, params.modelStep, deadlineMs),
     );
-  }, params.timeoutMs);
+  }
+  let timeout = setTimeout(checkDeadline, params.timeoutMs);
 
   return {
     signal: controller.signal,
+    recordReasoningProgress,
     dispose: () => {
       clearTimeout(timeout);
       params.parentSignal.removeEventListener("abort", abortFromParent);

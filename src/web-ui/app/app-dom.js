@@ -100,6 +100,8 @@ export function findAppDom(documentRoot = document) {
     runtimeMaintenance: documentRoot.getElementById("runtimeMaintenance"),
     refreshLogsButton: documentRoot.getElementById("refreshLogsButton"),
     runtimeLogs: documentRoot.getElementById("runtimeLogs"),
+    runtimeLogInfo: documentRoot.getElementById("runtimeLogInfo"),
+    operationsEnvironment: documentRoot.getElementById("operationsEnvironment"),
     refreshHealthButton: documentRoot.getElementById("refreshHealthButton"),
     healthStatus: documentRoot.getElementById("healthStatus"),
     refreshConfigButton: documentRoot.getElementById("refreshConfigButton"),

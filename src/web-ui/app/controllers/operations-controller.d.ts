@@ -24,6 +24,8 @@ export interface OperationsControllerDependencies {
     runtimeStatus: Pick<HTMLElement, "innerHTML" | "textContent">;
     runtimeMaintenance?: HTMLElement | null;
     runtimeLogs: Pick<HTMLElement, "textContent">;
+    runtimeLogInfo?: Pick<HTMLElement, "textContent"> | null;
+    operationsEnvironment?: Pick<HTMLElement, "textContent" | "title"> | null;
     healthStatus: Pick<HTMLElement, "innerHTML" | "textContent">;
   }>;
   readonly client: Partial<RuntimeMaintenanceClient> & Readonly<{

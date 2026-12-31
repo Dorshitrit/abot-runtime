@@ -16,7 +16,7 @@
     "pdf-parse": "2.4.5",
     "postcss": "^8.5.26",
     "qrcode-generator": "2.0.4",
-    "ws": "^8.23.0"
+    "ws": "^8.23.4"
   },
   "description": "Open runtime for local AI agents.",
   "devDependencies": {
@@ -192,5 +192,5 @@
   },
   "type": "module",
   "types": "./dist/src/runtime/index.d.ts",
-  "version": "3.1.0"
+  "version": "3.2.0"
 }

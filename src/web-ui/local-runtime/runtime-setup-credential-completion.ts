@@ -17,6 +17,8 @@ export function canCompleteMissingRuntimeSetupCredential(
   const requestedContext =
     input.contextWindowTokens ?? existing.contextWindowTokens;
   if (requestedContext !== existing.contextWindowTokens) return false;
+  if (input.tablesAccess !== undefined && input.tablesAccess !== (existing.tablesAccess ?? "default")) return false;
+  if (input.executionPolicy !== undefined && input.executionPolicy !== existing.executionPolicy) return false;
   if (input.supportsThinking !== undefined && input.supportsThinking !== existing.supportsThinking) return false;
   if (input.reasoningBudget !== undefined && !isDeepStrictEqual(input.reasoningBudget, existing.reasoningBudget)) return false;
   if (input.reasoningSummary !== undefined && input.reasoningSummary !== existing.reasoningSummary) return false;

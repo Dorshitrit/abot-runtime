@@ -56,6 +56,7 @@ test.each([true, false])("native Windows continues without pairing when direct d
   expect(h.applySetup).not.toHaveBeenCalled();
   h.submit();
   expect(h.container.innerHTML).toContain('data-runtime-setup-action="apply"');
+  expect(h.container.innerHTML).not.toContain("Computer not paired");
   h.click("apply");
   await h.ready();
   expect(h.applySetup).toHaveBeenCalledOnce();
@@ -71,11 +72,11 @@ test.each(["wsl", "container"])("a %s server retains Store setup despite direct 
   const h = harness(snapshot);
   await openComputer(h);
   expect(h.container.innerHTML).toContain("data-system-host-store-connect");
-  expect(h.container.innerHTML).toMatch(/type="submit"[^>]*disabled>Continue/);
+  expect(h.container.innerHTML).not.toMatch(/type="submit"[^>]*disabled>Continue/);
   h.submit();
-  expect(h.container.innerHTML).not.toContain('data-runtime-setup-action="apply"');
-  h.click("skip-computer");
   expect(h.container.innerHTML).toContain('data-runtime-setup-action="apply"');
+  expect(h.container.innerHTML).toContain("Computer not paired");
+  expect(h.requestHostStoreConnection).not.toHaveBeenCalled();
   expect(h.createHostPairing).not.toHaveBeenCalled();
 });
 

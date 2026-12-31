@@ -51,6 +51,7 @@ async function submitRejectedConnection(
   await harness.open();
   harness.changeProvider("ollama");
   harness.submit();
+  harness.chooseRoute("execution-agent-v1");
   harness.inputModel("configured-model");
   harness.inputContextWindow(contextWindow);
   harness.submit();
@@ -185,6 +186,7 @@ describe("onboarding context constraint feedback", () => {
     await harness.open();
     harness.changeProvider("ollama");
     harness.submit();
+    harness.chooseRoute("execution-agent-v1");
     harness.inputModel("configured-model");
     harness.inputContextWindow("4096");
     const inside = harness.fields["context-window"];

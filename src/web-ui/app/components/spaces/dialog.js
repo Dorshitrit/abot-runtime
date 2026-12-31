@@ -21,7 +21,7 @@ export function createSpaceDialog(root) {
       return Object.fromEntries(Array.from(inputs, ([key, input]) => [key, input.value]));
     }
     for (const field of fields) {
-      const label = spaceElement("label", field.label);
+      const label = spaceElement("label", field.label + (field.optional && !field.readonly ? " (optional)" : ""));
       const input = document.createElement(field.long ? "textarea" : "input");
       if (field.long) input.rows = 5;
       input.value = field.value ?? "";
@@ -40,9 +40,10 @@ export function createSpaceDialog(root) {
     error.hidden = true;
     const actions = spaceElement("div", undefined, "spaces-dialog-actions");
     const cancel = spaceElement("button", submitLabel ? "Cancel" : "Close");
+    cancel.className = "workspace-link";
     cancel.type = "button";
     cancel.addEventListener("click", () => dialog.close());
-    const commit = spaceElement("button", submitLabel, "spaces-primary");
+    const commit = spaceElement("button", submitLabel, "workspace-action primary-button");
     commit.type = "submit";
     actions.append(cancel);
     if (submitLabel) actions.append(commit);
@@ -98,8 +99,8 @@ export function showSpaceInvitation({ invitation }, dialog) {
   input.rows = 7;
   input.setAttribute("aria-label", "One-time invitation");
   input.value = invitation;
-  const copy = spaceElement("button", "Copy invitation", "spaces-primary");
-  const close = spaceElement("button", "Close");
+  const copy = spaceElement("button", "Copy invitation", "workspace-action primary-button");
+  const close = spaceElement("button", "Close", "workspace-link");
   const feedback = spaceElement("p");
   feedback.setAttribute("role", "status");
   copy.addEventListener("click", async () => {

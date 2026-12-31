@@ -110,11 +110,13 @@ export function accountEmptyState(doc, { title, detail, label, connect }) {
   const content = doc.createElement("div");
   content.className = "home-account-empty";
   const heading = doc.createElement("h3");
+  heading.className = "sr-only";
   heading.textContent = title;
   const help = doc.createElement("p");
   help.className = "home-account-detail";
   help.textContent = detail;
-  const action = button(doc, label, "home-account-connect");
+  const action = button(doc, "Connect", "home-account-connect");
+  action.setAttribute("aria-label", label);
   action.addEventListener("click", connect);
   content.append(heading, help, action);
   return content;

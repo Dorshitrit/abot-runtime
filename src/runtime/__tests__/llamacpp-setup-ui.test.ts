@@ -38,6 +38,7 @@ describe("thinking controls during registration", () => {
       await h.wizard.open();
       h.choose("new:" + provider);
       h.click("next");
+      if (provider !== "openai") h.chooseRoute("execution-agent-v1");
       h.input("model-id", "reasoning-model");
       const checkbox = h.field("supports-thinking") as any;
       checkbox.checked = enabled;
@@ -59,6 +60,7 @@ describe("thinking controls during registration", () => {
       }),
     });
     await h.wizard.open({ providerId: "saved" });
+    if (provider !== "openai") h.chooseRoute("execution-agent-v1");
     h.input("model-id", "reasoning-model");
     (h.field("supports-thinking") as any).checked = true;
     h.input("supports-thinking", "");
@@ -73,6 +75,7 @@ describe("thinking controls during registration", () => {
     await h.wizard.open();
     h.choose("new:llamacpp");
     h.click("next");
+    h.chooseRoute("execution-agent-v1");
     h.input("model-id", "gemma");
     h.input("api-key", "synthetic-local-key");
     (h.field("supports-thinking") as any).checked = true;

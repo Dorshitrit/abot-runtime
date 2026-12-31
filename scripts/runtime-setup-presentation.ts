@@ -1,6 +1,7 @@
 export type RuntimeSetupCommandMode = "source" | "package";
 
 const setupOptionsHelp = [
+  "Ollama and llama.cpp support --execution-policy. With execution-agent-v1 (EA — Execution Agent), one agent uses tools directly. With supervisor-worker-v1 (SA — Supervisor Agent, the default), a supervisor can delegate tasks and check results.",
   "--api-key-env <name> is supported only with --provider llamacpp.",
   "--prompt-cache true: Optimize caching for Execution Agent decisions on OpenAI API models supporting explicit boundaries (GPT-5.6+ or compatible) and on Anthropic API models. Omitted/false keeps provider defaults.",
 ].join("\n");
@@ -15,7 +16,7 @@ function commandForMode(
 
 export function getInitUsage(mode: RuntimeSetupCommandMode): string {
   const command = commandForMode(mode, "npm run init --", "npx abot init");
-  return `Usage: ${command} --provider <provider-adapter> --model <model-id> [--label <display-name>] [--base-url <provider-origin>] [--context-window <tokens>] [--supports-thinking <true|false>] [--reasoning-budget <tokens|server-default>] [--api-key-env <name>] [--prompt-cache <true|false>] [--force] [--root <dir>]\n${setupOptionsHelp}`;
+  return `Usage: ${command} --provider <provider-adapter> --model <model-id> [--label <display-name>] [--base-url <provider-origin>] [--context-window <tokens>] [--execution-policy <execution-agent-v1|supervisor-worker-v1>] [--supports-thinking <true|false>] [--reasoning-budget <tokens|server-default>] [--api-key-env <name>] [--prompt-cache <true|false>] [--force] [--root <dir>]\n${setupOptionsHelp}`;
 }
 
 export function getAddModelUsage(mode: RuntimeSetupCommandMode): string {
@@ -24,7 +25,7 @@ export function getAddModelUsage(mode: RuntimeSetupCommandMode): string {
     "npm run add-model --",
     "npx abot add-model",
   );
-  return `Usage: ${command} --profile <profile-id> --provider <provider-adapter> --model <model-id> [--label <display-name>] [--base-url <provider-origin>] [--context-window <tokens>] [--supports-thinking <true|false>] [--reasoning-budget <tokens|server-default>] [--api-key-env <name>] [--prompt-cache <true|false>] [--default] [--root <dir>]\n${setupOptionsHelp}`;
+  return `Usage: ${command} --profile <profile-id> --provider <provider-adapter> --model <model-id> [--label <display-name>] [--base-url <provider-origin>] [--context-window <tokens>] [--execution-policy <execution-agent-v1|supervisor-worker-v1>] [--supports-thinking <true|false>] [--reasoning-budget <tokens|server-default>] [--api-key-env <name>] [--prompt-cache <true|false>] [--default] [--root <dir>]\n${setupOptionsHelp}`;
 }
 
 export function getMissingInitializationInstruction(

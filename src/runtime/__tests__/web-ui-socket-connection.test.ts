@@ -43,6 +43,26 @@ function fixture(initial: Record<string, unknown> = unpaired) {
 
 afterEach(() => vi.useRealTimers());
 describe("Home Socket connection", () => {
+  test("links to the official Socket package and public repository before importing credentials", async () => {
+    const f = fixture();
+    await f.enter();
+    const links = f.field("import").querySelectorAll("a");
+    expect(Array.from(links, link => link.getAttribute("href"))).toEqual([
+      "https://www.npmjs.com/package/@abot-ai/socket",
+      "https://github.com/Dorshitrit/abot-socket",
+    ]);
+    for (const link of links) {
+      expect(link.getAttribute("target")).toBe("_blank");
+      expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+    }
+    f.field("input-mode").dispatch("click");
+    expect(f.field("manual-fields").hidden).toBe(false);
+    expect(f.field("json-fields").hidden).toBe(true);
+    expect(f.preview).not.toHaveBeenCalled();
+    expect(f.change).not.toHaveBeenCalled();
+    f.feature.setActive(false);
+  });
+
   test("preserves a complete enrollment invitation through preview and confirmed import", async () => {
     const f = fixture();
     const invitation = { type: "abot-runtime-enrollment", version: 1, runtimeId: "studio",
@@ -199,10 +219,84 @@ describe("Home Socket connection", () => {
     f.feature.setActive(false);
   });
 
+  test("the first-model offer links to the app before requesting connection details and can be declined", async () => {
+    const f = fixture();
+    const offered = f.feature.offerSetup("local");
+    await settle();
+    expect(f.field("offer").hidden).toBe(false);
+    expect(f.field("import").hidden).toBe(true);
+    expect(f.field("intro").textContent).toContain("iPhone");
+    const link = f.field("offer").querySelector("a")!;
+    expect(link.getAttribute("href")).toBe("https://apps.apple.com/il/app/abot-ai/id6833668881");
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(f.field("primary").textContent).toBe("Connect now");
+    expect(f.field("skip").textContent).toBe("Not now");
+    f.field("skip").dispatch("click");
+    expect(await offered).toBe(true);
+    expect(f.dialog().open).toBe(false);
+    expect(f.preview).not.toHaveBeenCalled();
+    expect(f.change).not.toHaveBeenCalled();
+    await f.enter();
+    expect(f.field("offer").hidden).toBe(true);
+    expect(f.field("import").hidden).toBe(false);
+    expect(f.field("title").textContent).toBe("ABot Socket");
+    f.feature.setActive(false);
+  });
+
+  test("opening the store leaves the offer available but a hidden credential form still closes", async () => {
+    const f = fixture();
+    f.feature.setActive(true);
+    await settle();
+    const offered = f.feature.offerSetup("local");
+    await settle();
+    for (const visibilityState of ["hidden", "visible"]) {
+      Object.assign(f.documentRoot, { visibilityState });
+      f.feature.sync();
+      expect(f.dialog().open).toBe(true);
+      expect(f.field("offer").hidden).toBe(false);
+    }
+    f.submit();
+    expect(f.preview).not.toHaveBeenCalled();
+    expect(f.change).not.toHaveBeenCalled();
+    f.field("paste").value = setup;
+    Object.assign(f.documentRoot, { visibilityState: "hidden" });
+    f.feature.sync();
+    expect(await offered).toBe(false);
+    expect(f.field("paste").value).toBe("");
+    f.feature.setActive(false);
+  });
+
+  test("the offer skips existing connections and does not return when retrying setup", async () => {
+    const connected = fixture(registered);
+    expect(await connected.feature.offerSetup("local")).toBe(true);
+    expect(connected.dialog().open).toBe(false);
+    const f = fixture();
+    const offered = f.feature.offerSetup("local");
+    await settle();
+    f.submit();
+    expect(f.field("offer").hidden).toBe(true);
+    expect(f.field("import").hidden).toBe(false);
+    expect(f.field("primary").textContent).toBe("Review connection");
+    f.preview.mockRejectedValueOnce({ status: 409 });
+    f.field("paste").value = setup;
+    f.submit();
+    await settle();
+    f.field("reload").dispatch("click");
+    await settle();
+    expect(f.field("import").hidden).toBe(false);
+    expect(f.field("offer").hidden).toBe(true);
+    expect(f.change).not.toHaveBeenCalled();
+    f.field("skip").dispatch("click");
+    expect(await offered).toBe(true);
+  });
+
   test("Skip and Cancel clear pasted input without importing; an old preview cannot reopen or change a new environment", async () => {
     const f = fixture();
     const offered = f.feature.offerSetup("local");
     await settle();
+    f.submit();
+    expect(f.field("import").hidden).toBe(false);
     f.field("paste").value = setup;
     f.field("skip").dispatch("click");
     expect(await offered).toBe(true);

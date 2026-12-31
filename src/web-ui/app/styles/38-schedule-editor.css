@@ -1,0 +1,311 @@
+.schedule-editor {
+  container-type: inline-size;
+  min-width: 0;
+}
+
+.schedule-editor-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.schedule-editor-heading h3 {
+  margin: 0;
+  font-size: var(--font-size-3xl);
+  font-weight: 550;
+  color: var(--text-strong);
+}
+
+.schedule-editor-heading [data-back] {
+  display: grid;
+  place-items: center;
+  min-height: 32px;
+  width: 32px;
+  border: 0;
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+}
+
+.schedule-editor-heading [data-back]:hover {
+  background: var(--control-bg-hover);
+  color: var(--text-strong);
+}
+
+.schedule-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 15px;
+  padding-block: 18px;
+}
+
+.schedule-form-grid + .schedule-form-grid {
+  border-top: 1px solid var(--line);
+}
+
+.schedule-field-wide,
+.schedule-model-picker,
+.schedule-permission-note,
+.schedule-weekdays {
+  grid-column: 1 / -1;
+}
+
+.schedule-editor label,
+.schedule-model-picker,
+.schedule-reasoning {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: 6px;
+  font-size: var(--font-size-md);
+  color: var(--muted);
+}
+
+.schedule-reasoning {
+  gap: 12px;
+}
+
+.schedule-editor :is(input, textarea, select, [data-model-trigger]) {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 8px 11px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background-color: var(--control-fill);
+  color: var(--text);
+  font-size: var(--font-size-lg);
+  line-height: 1.4;
+  font-weight: 400;
+  box-shadow: none;
+}
+
+.schedule-editor textarea {
+  resize: vertical;
+  min-height: 80px;
+}
+
+.schedule-editor small {
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.schedule-weekdays {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 6px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.schedule-weekdays legend {
+  color: var(--muted);
+  font-size: var(--font-size-md);
+  padding: 0;
+  margin-bottom: 6px;
+}
+
+.schedule-weekdays label {
+  position: relative;
+  flex: 1 1 44px;
+}
+
+.schedule-weekdays input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.schedule-weekdays span {
+  text-align: center;
+  padding: 8px 4px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.schedule-weekdays input:checked + span {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  border-color: var(--accent);
+}
+
+.schedule-weekdays input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.schedule-permission-note {
+  margin: 0;
+  font-size: var(--font-size-md);
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.schedule-permission-note[data-warning="true"] {
+  padding: 10px 12px;
+  border-radius: 7px;
+}
+
+.schedule-editor-footer {
+  justify-content: flex-end;
+  gap: 8px;
+  padding-block: 15px;
+  border-top: 1px solid var(--line);
+}
+
+.schedule-form-feedback {
+  margin: 0 auto 0 0;
+  flex: 1 1 200px;
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-md);
+  color: var(--danger);
+}
+
+.schedule-model-picker {
+  position: relative;
+  --provider-icon-size: 16px;
+}
+
+.schedule-model-picker [data-model-trigger],
+.schedule-model-choice {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) 18px;
+  gap: 10px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.schedule-model-picker [data-model-trigger][aria-expanded="true"] {
+  border-color: var(--line-strong);
+}
+
+.schedule-model-picker [data-model-trigger] > .schedule-icon {
+  color: var(--muted);
+}
+
+.schedule-model-picker [data-model-trigger][aria-expanded="true"] > .schedule-icon {
+  transform: rotate(180deg);
+}
+
+.schedule-model-picker [data-model-trigger][aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.schedule-model-error {
+  color: var(--danger);
+}
+
+.schedule-model-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(45%);
+  align-items: center;
+  gap: 8px;
+}
+
+.schedule-model-name {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.schedule-model-name strong {
+  font-size: var(--font-size-lg);
+  font-weight: 500;
+}
+
+.schedule-model-name small {
+  color: var(--muted);
+}
+
+[data-model-trigger] .schedule-model-name small {
+  display: none;
+}
+
+.schedule-model-connection {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  gap: 7px;
+  font-size: var(--font-size-md);
+  color: var(--muted);
+}
+
+.schedule-model-choices {
+  position: absolute;
+  z-index: 4;
+  inset-inline: 0;
+  top: calc(100% + 4px);
+  max-height: min(320px, 35dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--panel-solid);
+  box-shadow: var(--shadow);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  padding: 4px;
+}
+
+.schedule-model-choices[data-opens-above="true"] {
+  top: auto;
+  bottom: calc(100% - 18px);
+}
+
+.schedule-model-choice {
+  width: 100%;
+  padding: 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+}
+
+.schedule-model-choice .schedule-model-content {
+  grid-template-columns: minmax(0, 1fr) minmax(130px, 0.5fr);
+}
+
+.schedule-model-choice + .schedule-model-choice {
+  border-top: 1px solid var(--line);
+}
+
+.schedule-model-choice:is(:hover, :focus-visible) {
+  background: var(--control-bg-hover);
+}
+
+.schedule-model-choice[aria-checked="true"] {
+  background: var(--accent-soft);
+}
+
+.schedule-model-choice > .schedule-icon {
+  color: var(--green);
+  visibility: hidden;
+}
+
+.schedule-model-choice[aria-checked="true"] > .schedule-icon {
+  visibility: visible;
+}
+
+@container (max-width: 560px) {
+  .schedule-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 13px;
+  }
+
+  .schedule-model-content,
+  .schedule-model-choice .schedule-model-content {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
+  }
+
+  .schedule-editor :is(input, textarea, select) {
+    font-size: max(16px, 1rem);
+  }
+}

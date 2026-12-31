@@ -1,5 +1,6 @@
 import { escapeHtml } from "../../lib/text-format.js";
-import { toolDisplayName } from "./editor.js";
+import { workspaceIcon } from "../workspace-icon.js";
+import { toolDisplayName } from "./tool-identity.js";
 
 function isAdvancedTemplate(template) {
   return template.level === "advanced";
@@ -32,25 +33,42 @@ function renderTemplateDetails(label, items, className) {
   </span>`;
 }
 
-function renderTemplateCard(template) {
-  return `<button type="button" class="automation-template-card${isAdvancedTemplate(template) ? " automation-template-card-advanced" : ""}" data-template-id="${escapeHtml(template.id)}" aria-label="Use ${escapeHtml(template.title)} template">
-    <span class="automation-template-meta">${escapeHtml(template.category)}</span>
-    <strong>${escapeHtml(template.title)}</strong>
-    <span class="automation-template-description">${escapeHtml(template.description)}</span>
-    <span class="automation-template-facts">${renderTemplateFacts(template)}</span>
-    ${renderTemplateDetails("What you'll explore", templateTextItems(template.highlights), "automation-template-learning")}
-    ${renderTemplateDetails("Saved outputs", templateTextItems(template.outputFiles), "automation-template-outputs")}
-    ${template.setup ? `<span class="automation-template-setup"><span class="automation-template-detail-label">Before running</span>${escapeHtml(template.setup)}</span>` : ""}
-    <span class="automation-template-tools">${templateTextItems(template.toolNames).map((name) => escapeHtml(toolDisplayName(name))).join(" · ")}</span>
-    <span class="automation-template-action">Use template <span aria-hidden="true">→</span></span>
-  </button>`;
+function renderTemplateNotes(template) {
+  const highlights = renderTemplateDetails("What you'll explore", templateTextItems(template.highlights), "automation-template-learning");
+  const outputs = renderTemplateDetails("Saved outputs", templateTextItems(template.outputFiles), "automation-template-outputs");
+  const setup = renderTemplateDetails("Before running", templateTextItems([template.setup]), "automation-template-setup");
+  if (!highlights && !outputs && !setup) return "";
+  return `<details class="automation-template-notes">
+    <summary>Template details<span class="sr-only"> for ${escapeHtml(template.title)}</span></summary>
+    <div>${highlights}${outputs}${setup}</div>
+  </details>`;
 }
 
-function renderTemplateSection(templates, level, title, description) {
+function renderTemplateRow(template) {
+  const tools = templateTextItems(template.toolNames).map(toolDisplayName).join(" · ");
+  return `<div class="automation-template-row" data-disclosure-id="template-${escapeHtml(template.id)}">
+    <button type="button" class="automation-library-row" data-template-id="${escapeHtml(template.id)}" aria-label="Use ${escapeHtml(template.title)} template">
+      ${workspaceIcon("workflow")}
+      <span class="automation-library-copy">
+        <strong dir="auto">${escapeHtml(template.title)}</strong>
+        <span class="automation-template-description" dir="auto">${escapeHtml(template.description)}</span>
+        <span class="automation-template-meta">
+          <span class="automation-template-facts">${renderTemplateFacts(template)}</span>
+          <span class="automation-template-tools">${escapeHtml(tools)}</span>
+          <span>${escapeHtml(template.category)}</span>
+        </span>
+      </span>
+      ${workspaceIcon("down")}
+    </button>
+    ${renderTemplateNotes(template)}
+  </div>`;
+}
+
+function renderTemplateSection(templates, level, title) {
   if (!templates.length) return "";
   return `<section class="automation-template-section" aria-labelledby="automation-templates-${level}-title">
-    <div class="automation-template-section-heading"><h5 id="automation-templates-${level}-title">${title}</h5><p>${description}</p></div>
-    <div class="automation-template-grid automation-template-grid-${level}">${templates.map(renderTemplateCard).join("")}</div>
+    <h4 id="automation-templates-${level}-title">${title} <span>${templates.length}</span></h4>
+    ${templates.map(renderTemplateRow).join("")}
   </section>`;
 }
 
@@ -62,13 +80,11 @@ export function renderAutomationTemplateGallery(snapshot) {
   const emptyMessage = snapshot.templateCatalogError || (!snapshot.templateCatalog
     ? "Finding templates for your available tools…"
     : "No templates match the tools currently available in this environment.");
-  return `<section class="automation-templates" aria-labelledby="automation-templates-title">
-    <div class="automation-template-heading"><div><span class="automation-kicker">BUILD AND LEARN</span>
-      <h4 id="automation-templates-title">Start from a template</h4>
-      <p>Only templates supported by your current tools appear here. Each opens an editable draft; review its inputs, model, and permissions before publishing.</p></div>
-      ${templates.length ? `<span class="automation-template-count">${templates.length} available</span>` : ""}</div>
-    ${renderTemplateSection(advanced, "advanced", "Explore complete workflows", "Follow multiple agents, parallel branches, and saved results through a complete workflow.")}
-    ${renderTemplateSection(starters, "starter", "Start small", "Learn one pattern at a time, then adapt it to your own automation.")}
-    ${templates.length ? "" : `<p class="automation-template-empty">${escapeHtml(emptyMessage)}</p>`}
+  return `<section class="automation-templates" aria-label="Automation templates">
+    <p class="automation-template-heading">Choose a template to open an editable draft with your available tools. Review inputs, model and permissions before publishing.
+      ${templates.length ? `<span class="automation-template-count sr-only">${templates.length} available</span>` : ""}</p>
+    ${renderTemplateSection(advanced, "advanced", "Complete workflows")}
+    ${renderTemplateSection(starters, "starter", "Starter templates")}
+    ${templates.length ? "" : `<p class="automation-template-empty" role="status">${escapeHtml(emptyMessage)}</p>`}
   </section>`;
 }

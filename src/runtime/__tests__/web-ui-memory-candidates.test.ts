@@ -110,14 +110,14 @@ describe("Candidates in Memory", () => {
     const h = fixture();
     await h.saved.load();
     expect(h.onSavedCount).toHaveBeenLastCalledWith(0);
-    await vi.waitFor(() => expect(h.find("[data-memory-candidates-count]").textContent).toBe("(1)"));
+    await vi.waitFor(() => expect(h.find("[data-memory-candidates-count]").textContent).toBe("1"));
     expect(h.find("[data-learning-candidates]").textContent).toContain("כחול <img>");
     expect(h.root.querySelector("img")).toBeNull();
     h.find('[data-candidate-action="promote"]').dispatch("click");
     await vi.waitFor(() => expect(h.onSavedCount).toHaveBeenLastCalledWith(1));
     expect(h.client.promoteLearningCandidate).toHaveBeenCalledExactlyOnceWith({ environmentId: "dev", id: "0", revision: 3 });
     expect(h.saved.snapshot().items[0]?.id).toBe("saved");
-    expect(h.find("[data-memory-candidates-count]").textContent).toBe("(0)");
+    expect(h.find("[data-memory-candidates-count]").textContent).toBe("0");
     expect(h.client.deleteLearningCandidate).not.toHaveBeenCalled();
   });
 
@@ -129,7 +129,7 @@ describe("Candidates in Memory", () => {
     await Promise.resolve();
     expect(h.client.deleteLearningCandidate).not.toHaveBeenCalled();
     h.find('[data-candidate-action="delete"]').dispatch("click");
-    await vi.waitFor(() => expect(h.find("[data-memory-candidates-count]").textContent).toBe("(0)"));
+    await vi.waitFor(() => expect(h.find("[data-memory-candidates-count]").textContent).toBe("0"));
     expect(h.client.deleteLearningCandidate).toHaveBeenCalledExactlyOnceWith({ environmentId: "dev", id: "0", revision: 3 });
     expect(h.client.deleteLongTermMemory).not.toHaveBeenCalled();
     expect(h.client.listLongTermMemories).not.toHaveBeenCalled();
@@ -146,7 +146,7 @@ describe("Candidates in Memory", () => {
     expect(h.find("[data-memory-candidates-count]").textContent).toBe("");
     expect(h.find("[data-learning-candidate-note]").textContent).toContain("Unavailable");
     h.find("[data-memory-candidates-refresh]").dispatch("click");
-    await vi.waitFor(() => expect(h.find("[data-memory-candidates-count]").textContent).toBe("(21)"));
+    await vi.waitFor(() => expect(h.find("[data-memory-candidates-count]").textContent).toBe("21"));
     expect(h.find("[data-learning-candidate-id]").dataset.learningCandidateId).toBe("20");
   });
 

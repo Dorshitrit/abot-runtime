@@ -95,6 +95,8 @@ export type ModelStepContextCompactionController = Readonly<{
   }>;
   /** Count a whole passive reference only in the consuming view. Never compact it into history. */
   optionalReference?: Readonly<{
+    /** Never even count private reference text against a different provider profile. */
+    requiredProfileId?: string;
     after: ChatMessage;
     message: ChatMessage;
     nextStepReserveTokens: number;

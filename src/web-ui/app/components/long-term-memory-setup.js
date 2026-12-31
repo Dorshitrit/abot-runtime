@@ -2,10 +2,11 @@ import {
   bindSavedEmbeddingProfiles,
   matchingSelectedEmbeddingProfile,
   hasUnavailableSelectedEmbeddingProfile,
-  isConfiguredEmbeddingProfile,
   savedEmbeddingProfiles,
   selectedEmbeddingProfile,
 } from "./long-term-memory/saved-embedding-profiles.js";
+import { hasPendingMemoryChange, hasPendingProfileChange, profileProtectionReason, profileUsageLabels } from "./long-term-memory/profile-usage.js";
+import { syncModelChoices } from "./runtime-setup/model-choices.js";
 import { renderMemorySetup } from "./long-term-memory/setup-rendering.js";
 import { describeEmbeddingModelDiscovery } from "../lib/embedding-model-discovery.js";
 import { textOf } from "../lib/text-format.js";
@@ -23,14 +24,20 @@ export function createLongTermMemorySetup({
   refreshRuntimeConfig = async () => true,
   endRuntimeMutation = () => {},
   onAddConnection,
+  onReviewRestart,
+  onPendingChange = () => {},
   onEnvironmentChanged = () => {},
 }) {
   const state = {
     root: null,
     status: null,
+    usage: null,
+    requiresRestart: false,
     selectedProfileId: "",
     removingProfileId: "",
     profileLabel: "",
+    profileEdited: false,
+    modelFromCatalog: false,
     models: [],
     busy: "",
     message: "",
@@ -45,6 +52,18 @@ export function createLongTermMemorySetup({
     render();
   }
 
+  function resetProfileEdits() {
+    state.profileEdited = false;
+    state.modelFromCatalog = false;
+    state.models = [];
+  }
+
+  function shouldAdoptProfile() {
+    if (!saveProfile || !state.status?.profileId) return false;
+    if (state.profileDraft || state.profileEdited) return false;
+    return !selectedEmbeddingProfile(state);
+  }
+
   async function load(options = {}) {
     const revision = ++state.loadRevision;
     state.actionRevision += 1;
@@ -54,14 +73,19 @@ export function createLongTermMemorySetup({
       onEnvironmentChanged();
       state.environmentId = environmentId;
       state.status = null;
+      state.usage = null;
+      state.requiresRestart = false;
       state.selectedProfileId = "";
       state.removingProfileId = "";
       state.profileLabel = "";
-      state.models = [];
     }
     state.busy = "status";
     clearFeedback();
     const preserveInputs = !environmentChanged && options.preserveInputs !== false;
+    if (!preserveInputs) {
+      state.profileDraft = null;
+      resetProfileEdits();
+    }
     render({ preserveInputs });
     try {
       const payload = await loadStatus(environmentId);
@@ -72,8 +96,12 @@ export function createLongTermMemorySetup({
         return false;
       }
       const hadStatus = Boolean(state.status);
+      state.usage = payload.usage;
+      state.requiresRestart = false;
       state.status = payload.status || null;
-      if (!preserveInputs || !hadStatus) {
+      onPendingChange(hasPendingMemoryChange(state) || hasPendingProfileChange(state));
+      if (!preserveInputs || !hadStatus || shouldAdoptProfile()) {
+        resetProfileEdits();
         state.selectedProfileId = state.status?.profileId || "";
         state.profileLabel = selectedEmbeddingProfile(state)?.label || "";
       }
@@ -84,6 +112,11 @@ export function createLongTermMemorySetup({
         environmentId !== getEnvironmentId()
       ) {
         return false;
+      }
+      if (options.afterRestart) {
+        state.status = null;
+        state.usage = null;
+        state.requiresRestart = false;
       }
       state.error = errorMessage(error);
       return false;
@@ -98,12 +131,21 @@ export function createLongTermMemorySetup({
     }
   }
 
+  function discardMissingModelChoice() {
+    if (!state.modelFromCatalog || state.models.includes(currentModelValue())) return;
+    const model = state.root?.querySelector("[data-memory-model]");
+    if (model) model.value = "";
+    state.modelFromCatalog = false;
+  }
+
   async function discover() {
+    if (state.busy) return;
     const providerId = selectedProviderId();
     if (!providerId) {
       showError("Choose a configured provider first.");
       return;
     }
+    state.models = [];
     await runAction(
       "discover",
       (environmentId) => discoverModels(providerId, environmentId),
@@ -150,8 +192,7 @@ export function createLongTermMemorySetup({
       (payload) => {
         state.status = payload.status || null;
         state.selectedProfileId = state.status?.profileId || state.selectedProfileId;
-        state.message =
-          "Connection test passed. Memory configuration saved. Apply the configuration to use it.";
+        state.message = "Connection test passed. Memory settings saved.";
         recordResult("Long-term memory enabled", payload);
       },
     );
@@ -175,6 +216,7 @@ export function createLongTermMemorySetup({
       (environmentId) => saveProfile({ providerId, model, label }, environmentId),
       (payload) => {
         state.status = payload.status || null;
+        resetProfileEdits();
         state.selectedProfileId = payload.profileId || "";
         state.profileLabel = selectedEmbeddingProfile(state)?.label || label;
         state.message = "Embedding profile saved. The active memory configuration has not changed.";
@@ -191,7 +233,7 @@ export function createLongTermMemorySetup({
       (environmentId) => disableMemory(environmentId),
       (payload) => {
         state.status = payload.status || null;
-        state.message = "Memory is disabled; restart ABot to apply it.";
+        state.message = "Memory settings saved.";
         recordResult("Long-term memory disabled", payload);
       },
     );
@@ -202,8 +244,7 @@ export function createLongTermMemorySetup({
     try {
       await onAddConnection({
         emitClientEvents:
-          state.root?.querySelector("[data-memory-events]")?.checked === true,
-        ...(state.status?.profileId ? { profileId: state.status.profileId } : {}),
+          state.root?.querySelector("[data-memory-events]")?.checked ?? state.status?.emitClientEvents === true,
       });
     } catch {
       showError("Embedding connection setup could not be opened. Try again.");
@@ -219,7 +260,9 @@ export function createLongTermMemorySetup({
     }
     try {
       return await runAction(name, request, async (payload) => {
+        if (typeof payload.restartRequired === "boolean") state.requiresRestart = payload.restartRequired;
         applyResult(payload);
+        onPendingChange(hasPendingMemoryChange(state) || hasPendingProfileChange(state));
         await refreshRuntimeConfig();
       });
     } finally {
@@ -264,6 +307,7 @@ export function createLongTermMemorySetup({
         revision === state.actionRevision &&
         environmentId === getEnvironmentId()
       ) {
+        if (name === "discover") discardMissingModelChoice();
         state.busy = "";
         render();
       }
@@ -290,11 +334,12 @@ export function createLongTermMemorySetup({
       state, selectedProvider, selectedModel, emitClientEvents,
       canSave: Boolean(saveProfile), canRemove: Boolean(removeProfile),
       canAddConnection: Boolean(onAddConnection),
+      canReview: Boolean(onReviewRestart),
     });
     bindSavedEmbeddingProfiles({
       state,
       onSelected: () => {
-        state.models = [];
+        resetProfileEdits();
         clearFeedback();
         render({ preserveInputs: false });
       },
@@ -306,8 +351,9 @@ export function createLongTermMemorySetup({
 
   async function removeEmbeddingProfile(profileId) {
     if (!removeProfile || state.busy) return;
-    if (isConfiguredEmbeddingProfile(state, profileId)) {
-      showError("Choose another memory profile before removing this one.");
+    const protection = profileProtectionReason(state, profileId);
+    if (protection) {
+      showError(protection);
       return;
     }
     const profile = savedEmbeddingProfiles(state.status).find((entry) => entry.id === profileId);
@@ -332,14 +378,40 @@ export function createLongTermMemorySetup({
   }
 
   function bindActions() {
+    const model = state.root.querySelector("[data-memory-model]");
+    const provider = state.root.querySelector("[data-memory-provider]");
+    provider?.addEventListener?.("change", () => {
+      state.profileEdited = true;
+      state.modelFromCatalog = false;
+      state.models = [];
+      if (model) model.value = "";
+      clearFeedback();
+      render();
+      state.root.querySelector("[data-memory-provider]")?.focus?.();
+    });
+    model?.addEventListener?.("input", () => {
+      state.profileEdited = true;
+      state.modelFromCatalog = false;
+      syncModelChoices(state.root, "memory-choice", model.value);
+    });
+    state.root.querySelectorAll('[data-runtime-setup-field="memory-choice"]').forEach((choice) => {
+      choice.addEventListener("change", () => {
+        if (!choice.checked || !model) return;
+        state.profileEdited = true;
+        state.modelFromCatalog = true;
+        model.value = choice.value;
+      });
+    });
     state.root.querySelectorAll("[data-memory-action]").forEach((button) => {
       button.addEventListener("click", () => {
         const action = button.dataset.memoryAction;
-        if (action === "discover") void discover();
+        if (action === "refresh") void load({ preserveInputs: false });
+        else if (action === "discover") void discover();
         else if (action === "enable") void enable();
         else if (action === "save-profile") void saveEmbeddingProfile();
         else if (action === "disable") void disable();
         else if (action === "add-connection") void addConnection();
+        else if (action === "review-restart") void onReviewRestart?.();
       });
     });
   }
@@ -377,7 +449,17 @@ export function createLongTermMemorySetup({
     });
   }
 
-  return { load, mount };
+  async function refreshUsage() {
+    if (state.busy || state.profileDraft || state.removingProfileId) return;
+    await load();
+  }
+
+  function usageLabels(id) {
+    if (state.environmentId !== getEnvironmentId()) return [];
+    return profileUsageLabels(state, id);
+  }
+
+  return { load, mount, refreshUsage, usageLabels };
 }
 
 function errorMessage(error) {

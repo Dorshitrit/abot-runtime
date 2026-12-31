@@ -45,6 +45,7 @@ function fixture(railTop?: number) {
     },
   });
   const root = {
+    hasAttribute: (_name: string) => false,
     previousElementSibling: {},
     offsetHeight: portrait ? 0 : 68,
     closest(selector: string) {
@@ -76,7 +77,8 @@ function fixture(railTop?: number) {
     if (center === undefined) return null;
     return { getBoundingClientRect: () => ({ left: content.getBoundingClientRect().left + center - 17, width: 34 }) };
   }
-  const placement = createConversationWindows({ root, layer, windows, viewport, anchorFor });
+  const onExpansionChange = vi.fn();
+  const placement = createConversationWindows({ root, layer, windows, viewport, anchorFor, onExpansionChange });
   placement.setActive(true);
   function open(id: string) {
     const header = Object.assign(new FakeElement("header", {} as FakeDocument), {
@@ -113,7 +115,7 @@ function fixture(railTop?: number) {
     content.scrollTop = top;
     content.dispatchEvent(new Event("scroll"));
   }
-  return { body, content, root, layer, open, placement, observed, resize, scroll, anchors, windows };
+  return { body, content, root, layer, open, placement, observed, resize, scroll, anchors, windows, onExpansionChange };
 }
 
 test("chats align their portraits below the owning agent regardless of opening order and clamp at both edges", () => {
@@ -143,6 +145,19 @@ test.each([
   expect(f.layer.style).toMatchObject({ left: "0px", top: "0px", width: "1800px", height: "1000px" });
   expect(chat.node.offsetHeight).toBe(540);
   expect(chat.style).toEqual({ left: "16px", top });
+  expect(f.content.scrollTop).toBe(0);
+});
+
+test("a rail chat uses the active workspace bounds when Home has no layout", () => {
+  const f = fixture(314);
+  f.content.clientWidth = 0;
+  f.content.clientHeight = 0;
+  f.root.hasAttribute = name => name === "data-agent-overlay";
+  f.root.offsetHeight = 700;
+  f.root.getBoundingClientRect = () => ({ left: 200, top: 0, right: 1100, bottom: 700, width: 900, height: 700 });
+  const chat = f.open("two");
+  expect(f.layer.style).toMatchObject({ width: "900px", height: "700px" });
+  expect(chat.style).toEqual({ left: "16px", top: "144px" });
   expect(f.content.scrollTop).toBe(0);
 });
 
@@ -286,11 +301,13 @@ test("reading view expands only its chat and restores its dragged position", () 
   const toggle = () => chat.button.listeners.get("click")![0]!({});
   toggle();
   expect(chat.node.classList.toggle).toHaveBeenCalledWith("is-expanded", true);
+  expect(f.onExpansionChange).toHaveBeenCalledOnce();
   expect(chat.style.left).toBe("0px");
   expect(other.node.classList.toggle).not.toHaveBeenCalled();
   chat.emit("keydown", { key: "ArrowRight" });
   f.resize();
   toggle();
   expect(chat.node.classList.toggle).toHaveBeenLastCalledWith("is-expanded", false);
+  expect(f.onExpansionChange).toHaveBeenCalledTimes(2);
   expect(chat.style).toEqual(floating);
 });

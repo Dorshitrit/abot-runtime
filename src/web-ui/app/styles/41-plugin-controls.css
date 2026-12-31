@@ -1,0 +1,162 @@
+/* Shared status, capability rows and switches are also used by Models and setup. */
+.plugin-selection-state {
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  padding: 5px 8px;
+  color: var(--muted);
+  background: var(--config-surface-subtle);
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-radius: 5px;
+}
+
+.plugin-selection-state::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+
+.plugin-selection-state[data-plugin-state="enabled"] {
+  color: var(--green);
+  background: color-mix(in srgb, var(--green) 9%, var(--config-surface));
+}
+
+.plugin-selection-state[data-plugin-state="partial"] {
+  color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 9%, var(--config-surface));
+}
+
+.plugin-selection-state:is([data-plugin-state="enabled"], [data-plugin-state="partial"])::before {
+  background: currentColor;
+}
+
+.plugin-capability-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  list-style: none;
+}
+
+.plugin-capability-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 0;
+  border-top: 1px solid var(--config-line);
+}
+
+.plugin-capability-row:last-child {
+  padding-bottom: 0;
+}
+
+.plugin-capability-copy {
+  min-width: 0;
+}
+
+.plugin-capability-copy code {
+  color: var(--text);
+  font-size: var(--font-size-xs);
+  overflow-wrap: anywhere;
+}
+
+.plugin-capability-copy p,
+.plugin-capability-empty {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.plugin-capability-description {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.plugin-capability-copy .plugin-capability-policy {
+  color: var(--amber);
+}
+
+.plugin-capability-switch {
+  position: relative;
+  display: flex;
+  flex: 0 0 44px;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 44px;
+  margin-top: -8px;
+}
+
+.plugin-capability-switch input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.plugin-capability-switch > span {
+  display: block;
+  width: 32px;
+  height: 18px;
+  padding: 3px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--control-bg);
+  pointer-events: none;
+}
+
+.plugin-capability-switch > span::before {
+  display: block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--muted);
+  content: "";
+}
+
+.plugin-capability-switch input:checked + span {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.plugin-capability-switch input:checked + span::before {
+  transform: translateX(14px);
+  background: var(--accent-strong);
+}
+
+.plugin-capability-switch input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.plugin-capability-switch input:disabled {
+  cursor: not-allowed;
+}
+
+.plugin-capability-switch input:disabled + span {
+  opacity: 0.45;
+}
+
+.plugin-platform-notice {
+  margin: 8px 0;
+  color: var(--amber);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}

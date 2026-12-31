@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { FakeElement, type FakeDocument } from "./support/fake-element.js";
 // @ts-expect-error Browser presentation module has no declaration surface.
 import { createConfigWorkspaceModel } from "../../web-ui/app/components/config-workspace/config-model.js";
 // @ts-expect-error Browser presentation module has no declaration surface.
@@ -57,14 +58,17 @@ describe("Configuration model presentation", () => {
     expect(groups(renderModelList(models, disclosure)).map((group) => group.open)).toEqual([false, true, true]);
   });
 
-  test("starts the entire calibration section closed while keeping all profile controls mounted", () => {
+  test("shows calibration actions immediately but keeps individual profiles collapsible", () => {
     const { state, render } = modelEditor();
     let markup = render();
-    const section = markup.match(
-      /<details\s+class="config-calibration-section"[\s\S]*?>/,
-    )?.[0];
-    expect(section).toBeDefined();
-    expect(section).not.toMatch(/\sopen(?:\s|>)/);
+    const root = new FakeElement("section", { activeElement: null } as FakeDocument);
+    root.innerHTML = markup;
+    const panel = root.querySelector('[id="model-editor-calibration-panel"]')!;
+    const add = panel.querySelector('[data-config-action="add-calibration"]')!;
+    expect(add.closest("details")).toBeNull();
+    const profile = panel.querySelector("details[data-calibration-key]")!;
+    expect(profile.hasAttribute("open")).toBe(false);
+    expect(profile.parentElement?.closest("details")).toBeNull();
     expect(markup).toContain('data-calibration-key="model:local:draft"');
     expect(markup).toContain('data-config-action="delete-path"');
     expect(markup).toContain('data-config-action="add-calibration"');
@@ -73,14 +77,8 @@ describe("Configuration model presentation", () => {
     expect(markup).toContain('data-config-action="remove-model"');
     expect(markup).toContain("data-save");
 
-    state.expandedCalibrationSections.add("model:local");
     state.expandedCalibrationKeys.add("model:local:draft");
     markup = render();
-    expect(
-      markup.match(
-        /<details\s+class="config-calibration-section"[\s\S]*?>/,
-      )?.[0],
-    ).toMatch(/\sopen(?:\s|>)/);
     expect(
       markup.match(/<details\s+class="config-calibration-card"[\s\S]*?>/)?.[0],
     ).toMatch(/\sopen(?:\s|>)/);

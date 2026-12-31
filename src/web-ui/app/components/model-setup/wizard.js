@@ -1,18 +1,19 @@
 import { createChatgptSetupBinding } from "../chatgpt-accounts/setup-binding.js";
 import { createManagedLlamaSetup } from "../runtime-setup/managed-llama-setup.js";
+import { chooseProviderOption, changesServerSelection } from "../runtime-setup/provider-selection.js";
 import { createConnectionInspection } from "../runtime-setup/connection-inspection.js";
 import { setupPromptCacheState, updateSetupPromptCacheField } from "../runtime-setup/prompt-cache-fields.js";
 import { setupReasoningSummaryState, updateSetupReasoningSummaryField } from "../runtime-setup/reasoning-summary-fields.js";
 import { setupReasoningState, updateSetupReasoningField } from "../runtime-setup/reasoning-fields.js";
 import { defaultSetupProviderAddress } from "../runtime-setup/validation.js";
-import { suggestedContextWindowTokens } from "../runtime-setup/connection-state.js";
+import { editSetupContext, suggestSetupContext } from "../runtime-setup/connection-state.js";
 import { textOf } from "../../lib/text-format.js";
 import {
   clearConnectionSecret,
   readConnectionSecret,
   showConnectionFieldError,
 } from "../runtime-setup/connection-form.js";
-import { renderWizardProgress } from "../runtime-setup/wizard-shell.js";
+import { needsSetupRoute, selectSetupRoute } from "../runtime-setup/route-step.js";
 import { DEFAULT_OLLAMA_BASE_URL } from "../runtime-setup/validation.js";
 import { createSetupViewState } from "../runtime-setup/view-state.js";
 import {
@@ -22,10 +23,9 @@ import {
 import { createModelSaveFlow } from "./save-flow.js";
 import {
   MODEL_SETUP_ID,
-  MODEL_SETUP_STEPS,
+  renderModelHeading,
   modelSetupFooter,
   modelSetupMarkup,
-  modelSetupTitles,
   renderModelFields,
   renderModelProviderChoices,
   renderModelReview,
@@ -79,8 +79,9 @@ export function createModelSetupWizard({
     isAvailable: managedAvailable, isHostBusy: () => state.busy || state.checkingConnection,
     isForward: control => ["next", "finish"].includes(control.dataset.modelAction) && state.step > 0,
     modelField: "model", idPrefix: "addModelSetupManaged",
+    onUseOllama: () => selectConnection("new:ollama"),
     onReady: ready => {
-      if (!state.profileId && !state.profileEdited) state.profileId = suggestIdentifier(ready.model, state.profileIds);
+      if (!state.profileEdited) state.profileId = suggestIdentifier(ready.model, state.profileIds);
       clearSecret();
       formChoice = "";
       render();
@@ -89,7 +90,6 @@ export function createModelSetupWizard({
 
   const connectionInspection = createConnectionInspection({
     state, container: dialog, inspectConnection, getEnvironmentId,
-    onChange: () => { formChoice = ""; render(); },
   });
   const beginOperation = () => ({
     generation: ++generation,
@@ -116,8 +116,13 @@ export function createModelSetupWizard({
       providers: [],
       profileIds: [],
       choice: "",
+      canManageLlama: Boolean(managedLlamaClient?.getManagedLlamaServer),
+      llamaMode: "manual",
+      executionPolicy: "",
       model: "",
       contextWindowTokens: "",
+      contextWindowEdited: false,
+      contextWindowSuggestion: undefined,
       contextWindowFeedback: null,
       profileId: "",
       profileEdited: false,
@@ -220,12 +225,7 @@ export function createModelSetupWizard({
   function render({ focus = false } = {}) {
     if (!dialog.open) return;
     viewState.capture();
-    const title = dialog.querySelector("[data-runtime-setup-title]");
-    title.textContent = modelSetupTitles(state)[state.step];
-    dialog.querySelector("[data-wizard-progress]").innerHTML =
-      renderWizardProgress(MODEL_SETUP_STEPS, state.step);
-    dialog.querySelector("[data-wizard-mobile-progress]").textContent =
-      `Step ${state.step + 1} of 3 · ${MODEL_SETUP_STEPS[state.step]}`;
+    renderModelHeading(dialog, state);
     const providers = dialog.querySelector("[data-model-providers]");
     providers.hidden = state.step !== 0;
     providers.inert = Boolean(state.busy);
@@ -290,6 +290,7 @@ export function createModelSetupWizard({
         );
         if (provider) {
           state.choice = `existing:${provider.id}`;
+          suggestSetupContext(state, provider.type);
           state.step = 1;
         } else
           state.error =
@@ -309,10 +310,11 @@ export function createModelSetupWizard({
     }
   }
 
-  async function open({ providerId } = {}) {
+  async function open({ providerId, providerList } = {}) {
     if (dialog.open) return false;
     reset();
     requestedProviderId = providerId || "";
+    state.providerList = providerId ? "saved" : providerList;
     dialog.innerHTML = modelSetupMarkup(state);
     modelForm = dialog.querySelector("[data-model-form]");
     dialog.showModal();
@@ -328,7 +330,7 @@ export function createModelSetupWizard({
       render({ focus: true });
       return;
     }
-    if (state.step !== 1) return;
+    if (state.step !== 1 || needsSetupRoute(state, modelProviderType(state))) return;
     const result = validateModelDraft(state);
     if (!result.valid) {
       showFieldError(result);
@@ -343,20 +345,20 @@ export function createModelSetupWizard({
   function input(event) {
     if (state.busy || managed.isBusy() || state.saved || state.step !== 1) return;
     if (event.target.dataset.managedLlamaField) { invalidateManaged(); managedGate(); return; }
-    const field = event.target.dataset.runtimeSetupField;
-    if (!field) return;
-    invalidateManaged();
-    managedGate();
-    if (["ollama-base-url", "llamacpp-base-url", "api-key"].includes(field)) connectionInspection.reset();
+    const target = connectionInspection.inputField(event.target);
+    const field = target?.dataset.runtimeSetupField;
+    if (!field || field === "execution-policy") return;
+    if (changesServerSelection(field)) { invalidateManaged(); managedGate(); }
     if (field === "api-key") {
       event.target.removeAttribute("aria-invalid");
       return;
     }
     clearModelContextWindowFeedback(state, modelForm);
     state.saveOutcomeUncertain = false;
-    const value = textOf(event.target.value);
+    const value = textOf(target.value);
     if (field === "model-id") {
       state.model = value;
+      suggestSetupContext(state, modelProviderType(state), value, modelForm);
       if (!state.profileEdited) {
         state.profileId = value
           ? suggestIdentifier(value, state.profileIds)
@@ -366,7 +368,7 @@ export function createModelSetupWizard({
         ).value = state.profileId;
       }
     }
-    if (field === "context-window") state.contextWindowTokens = value;
+    if (field === "context-window") editSetupContext(state, value);
     if (field === "profile-id") {
       state.profileId = value;
       state.profileEdited = true;
@@ -384,35 +386,46 @@ export function createModelSetupWizard({
     }
     const key = modelForm.querySelector('[data-runtime-setup-field="api-key"]');
     if (key) key.required = requiresModelSaveCredential(state);
-    event.target.removeAttribute("aria-invalid");
+    target.removeAttribute("aria-invalid");
     if (field === "model-id") connectionInspection.refreshModelWarning();
   }
 
   dialog.addEventListener("input", input);
   dialog.addEventListener("change", (event) => {
-    if (managedChange(event)) return;
-    if (managed.isBusy()) return;
+    if (event.target.dataset.managedLlamaField === "mode") connectionInspection.reset();
+    if (managedChange(event)) {
+      if (event.target.dataset.managedLlamaField !== "mode") return;
+      if (!state.profileEdited) state.profileId = "";
+      formChoice = "";
+      render();
+      return;
+    }
+    if (managed.isBusy() || state.busy || state.saved) return;
+    if (event.target.dataset.runtimeSetupField === "execution-policy") {
+      selectSetupRoute(state, modelProviderType(state), event.target, dialog.querySelector('[data-model-action="next"]'));
+      return;
+    }
+    if (state.checkingConnection) return;
     if (
-      state.busy ||
-      state.checkingConnection ||
-      state.saved ||
       state.step !== 0 ||
       event.target.dataset.runtimeSetupField !== "provider"
     )
       return;
+    selectConnection(event.target.value);
+  });
+  function selectConnection(option) {
     clearSecret();
     clearModelContextWindowFeedback(state, modelForm);
     state.saveOutcomeUncertain = false;
-    const providerChanged = state.choice !== event.target.value;
-    const previousProviderType = modelProviderType(state);
-    if (providerChanged) { resetManaged(); state.model = ""; }
+    const { value, changed: providerChanged } = chooseProviderOption(state, option, resetManaged);
+    if (providerChanged) { formChoice = ""; state.model = ""; state.executionPolicy = ""; }
     const resetSuggestedProfile = providerChanged && !state.profileEdited;
     if (resetSuggestedProfile) state.profileId = "";
-    state.choice = event.target.value;
+    state.choice = value;
     connectionInspection.reset();
     if (providerChanged) {
       state.baseUrl = defaultSetupProviderAddress(state.choice.replace("new:", ""));
-      state.contextWindowTokens = suggestedContextWindowTokens(modelProviderType(state), previousProviderType, state.defaultContextWindowTokens, state.contextWindowTokens);
+      suggestSetupContext(state, modelProviderType(state));
       Object.assign(state, setupReasoningState(), setupPromptCacheState());
     }
     state.newProviderId = selectedModelProvider(state)
@@ -423,11 +436,9 @@ export function createModelSetupWizard({
           "provider",
         );
     state.error = "";
-    render();
-    Array.from(dialog.querySelectorAll('[data-runtime-setup-field="provider"]'))
-      .find((entry) => entry.value === state.choice)
-      ?.focus({ preventScroll: true });
-  });
+    render({ focus: state.step === 1 });
+    if (!state.step) dialog.querySelector('[data-runtime-setup-field="provider"]:checked')?.focus({ preventScroll: true });
+  }
   dialog.addEventListener("submit", (event) => {
     event.preventDefault();
     next();
@@ -441,6 +452,11 @@ export function createModelSetupWizard({
     if (action === "inspect-model-connection") { void connectionInspection.check(); return; }
     if (action === "cancel") close();
     if (action === "reload") void load();
+    if (action === "add-provider" && state.step === 0 && !state.providers.length) {
+      state.providerList = "new";
+      state.error = "";
+      render({ focus: true });
+    }
     if (action === "next") next();
     if (action === "finish" && state.step === 2 && !managedBlocked()) void flow.finish();
     if (action === "back" && !state.saved) {

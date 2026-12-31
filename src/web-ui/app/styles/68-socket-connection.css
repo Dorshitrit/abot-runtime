@@ -32,6 +32,143 @@
 .socket-connection-dialog button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .socket-connection-dialog .socket-connection-input-mode { padding: 4px 0; border: 0; background: transparent; color: var(--accent); font-size: var(--font-size-xs); }
 .socket-connection-dialog .socket-connection-input-mode:hover { text-decoration: underline; text-underline-offset: 3px; }
+.socket-connection-dialog[data-step="import"] {
+  width: min(500px, calc(100vw - 28px));
+  padding: clamp(16px, 4vw, 24px);
+  border-radius: 12px;
+}
+.socket-connection-dialog[data-step="import"] h2 {
+  font-weight: 550;
+  letter-spacing: -.025em;
+}
+.socket-connection-dialog[data-step="import"] p {
+  margin: 8px 0 0;
+  font-size: var(--font-size-md);
+}
+.socket-setup-links,
+.socket-setup-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+}
+.socket-setup-links {
+  padding-block: 10px 17px;
+  border-bottom: 1px solid var(--line);
+}
+.socket-setup-links a {
+  color: var(--text);
+  font-size: var(--font-size-md);
+  font-weight: 500;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.socket-setup-links a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.socket-setup-links a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+.socket-setup-links span { color: var(--muted); }
+.socket-setup-heading { justify-content: space-between; margin-top: 13px; }
+.socket-setup-heading h3 {
+  margin: 0;
+  font-size: var(--font-size-xl);
+  font-weight: 550;
+}
+.socket-setup-heading .socket-connection-input-mode {
+  color: var(--muted);
+  font-size: var(--font-size-md);
+}
+.socket-connection-dialog [data-sc="import"] label {
+  min-width: 0;
+  margin-block: 12px;
+  font-size: var(--font-size-md);
+}
+.socket-connection-dialog [data-sc="import"] input {
+  min-width: 0;
+  min-height: 36px;
+  font-size: var(--font-size-lg);
+  padding: 7px 10px;
+}
+.socket-connection-dialog [data-sc="import"] input[type="file"] {
+  padding: 4px;
+  color: var(--muted);
+  font-size: var(--font-size-md);
+}
+.socket-connection-dialog input::file-selector-button {
+  padding: 6px 10px;
+  margin-inline-end: 10px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--control-bg);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.socket-connection-dialog input::file-selector-button:hover {
+  background: var(--control-bg-hover);
+}
+.socket-connection-dialog[data-step="import"] footer {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.socket-connection-dialog[data-step="import"] footer button {
+  min-height: 36px;
+  flex: none;
+  font-size: var(--font-size-md);
+}
+.socket-connection-dialog[data-step="import"] [data-sc="skip"] {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+.socket-connection-dialog[data-step="import"] [data-sc="skip"]:hover {
+  color: var(--text);
+  background: var(--control-bg);
+}
+.socket-connection-dialog[data-step="offer"] {
+  width: min(464px, calc(100vw - 32px));
+  padding: clamp(20px, 4vw, 28px);
+}
+.socket-connection-dialog[data-step="offer"] h2 {
+  font-size: var(--font-size-5xl);
+  font-weight: 550;
+  letter-spacing: -.035em;
+}
+.socket-connection-dialog[data-step="offer"] p {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  line-height: 1.55;
+}
+.socket-connection-dialog[data-step="offer"] [data-sc="intro"] {
+  margin-top: 10px;
+  color: var(--text);
+  font-size: var(--font-size-xl);
+}
+.socket-app-link {
+  display: flex;
+  gap: 13px;
+  align-items: center;
+  margin-block: 20px;
+  padding: 13px 16px 13px 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--muted);
+  font-size: var(--font-size-md);
+  text-decoration: none;
+}
+.socket-app-link:hover { border-color: var(--line-strong); background: var(--control-fill); }
+.socket-app-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.socket-app-link img { padding: 6px; border-radius: 11px; background: var(--bg); }
+.socket-app-link strong { display: block; margin-bottom: 3px; font-size: var(--font-size-2xl); font-weight: 550; color: var(--text); }
+.socket-app-link svg { margin-inline-start: auto; flex: none; }
+.socket-connection-dialog[data-step="offer"] footer { margin-top: 24px; }
+.socket-connection-dialog[data-step="offer"] footer button { min-height: 40px; font-size: var(--font-size-lg); }
+.socket-connection-dialog[data-step="offer"] [data-sc="skip"] { padding-inline: 14px; background: transparent; border-color: transparent; }
+.socket-connection-dialog[data-step="offer"] [data-sc="skip"]:hover { background: var(--control-bg); }
 .socket-connection-dialog[data-step="manage"] footer { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; align-items: stretch; gap: 8px; }
 .socket-connection-dialog[data-step="manage"] footer button { width: 100%; min-width: 0; padding: 6px 8px; font-size: var(--font-size-xs); }
 .socket-phone-authority { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 12px; }

@@ -103,6 +103,15 @@ describe("web ui runtime setup layout", () => {
     ).not.toHaveProperty("position");
   });
 
+  test("centers short Home setup steps without clipping tall forms", () => {
+    const home = postcss.parse(readAppFile("styles/97-home-layout.css"));
+    const content = rootRuleDeclarations(home, ".home-setup-active .home-workspace-content");
+    expect(content.display).toBe("flex");
+    expect(content["padding-block"]).toBeDefined();
+    expect(rootRuleDeclarations(home, ".home-setup-host")["margin-block"]).toBe("auto");
+    expect(rootRuleDeclarations(home, ".home-setup-active .home-workspace-body")["padding-block"]).toBe("0");
+  });
+
   test("keeps a fluid form, shrinkable fields and reachable actions at phone widths", () => {
     const setup = postcss.parse(readAppFile("styles/19-runtime-setup.css"));
     expect(

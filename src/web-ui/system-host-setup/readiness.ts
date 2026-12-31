@@ -87,6 +87,17 @@ function readPairedCompanionReadiness(
   };
 }
 
+function unpairedSetupMessage(
+  environment: HostReadiness["environment"],
+  directAccessReady: boolean,
+): string {
+  if (directAccessReady)
+    return "Direct commands are available. Set up Computer access once to also connect desktop tools and ABot Spark.";
+  if (environment === "wsl")
+    return "Set up Computer access once for desktop tools and ABot Spark. The connection does not require WSL interop or a WSL restart.";
+  return "Set up Computer access once for desktop tools and ABot Spark.";
+}
+
 export async function readHostReadiness(
   status: HostStatus,
   dependencies: {
@@ -127,8 +138,6 @@ export async function readHostReadiness(
     platforms: target === "unsupported" ? [] : [target],
     restartRequired: false,
     directAccessReady,
-    message: directAccessReady
-      ? "Direct commands are available. Set up Computer access once to also connect desktop tools and ABot Spark."
-      : "Set up Computer access once for desktop tools and ABot Spark. The connection does not require WSL interop or a WSL restart.",
+    message: unpairedSetupMessage(environment, directAccessReady),
   };
 }

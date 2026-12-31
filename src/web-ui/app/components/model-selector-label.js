@@ -1,7 +1,4 @@
-const executionRoutes = new Map([
-  ["supervisor-worker-v1", { label: "Super", name: "Supervisor" }],
-  ["execution-agent-v1", { label: "EA", name: "Execution Agent" }],
-]);
+import { MODEL_EXECUTION_ROUTES } from "./model-route-choices.js";
 
 /** On narrow screens a size tag can stand alone only if it identifies one choice. */
 function uniqueSizeTag(model, options) {
@@ -16,9 +13,9 @@ function uniqueSizeTag(model, options) {
 export function renderSelectedModelLabel({
   valueLabel, button, documentRoot, provider, model, executionPolicy, options = [],
 }) {
-  const route = executionRoutes.get(executionPolicy);
+  const route = MODEL_EXECUTION_ROUTES[executionPolicy];
   const identity = provider ? `${provider} / ${model}` : model;
-  const description = route ? `; Next request route: ${route.name}` : "";
+  const description = route ? `; Next request route: ${route.label}` : "";
   button.title = `Model: ${identity}${description}`;
   button.setAttribute("aria-label", button.title);
   valueLabel.classList.add("model-select-value");
@@ -49,7 +46,8 @@ export function renderSelectedModelLabel({
   if (!route) return;
   const indicator = documentRoot.createElement("span");
   indicator.className = "model-select-route";
-  indicator.textContent = route.label;
-  indicator.title = `Next request route: ${route.name}`;
+  indicator.dataset.route = route.name;
+  indicator.textContent = route.name;
+  indicator.title = `Next request route: ${route.label}`;
   valueLabel.append(indicator);
 }

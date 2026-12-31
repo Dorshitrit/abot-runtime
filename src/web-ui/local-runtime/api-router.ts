@@ -1,3 +1,4 @@
+import { EmbeddingProfileUsage } from "./embedding-profile-usage.js";
 import { SocketConnectionRoutes } from "./socket-connection-routes.js";
 import { ManagedLlamaHostService as ManagedLlamaService, ManagedLlamaHostRoutes as ManagedLlamaRoutes } from "../managed-llama/host-service.js";
 import { createManagedLlamaHandoff } from "../managed-llama/configuration-handoff.js";
@@ -243,17 +244,15 @@ export class LocalRuntimeApiRouter {
     this.schedules = new ScheduleManagementRoutes((id) =>
       this.environments.get(id),
     );
-    this.memoryOnboarding = new LongTermMemoryOnboardingRoutes(() =>
-      createLocalLongTermMemoryOnboardingService({
-        rootDir: options.rootDir ?? process.cwd(),
-        providerAdapters: options.providerAdapters,
-        configPath: options.configPath ?? process.env.LLM_RUNTIME_CONFIG_FILE,
-        backup: false,
-      }),
-    );
-    this.informationBasket = new InformationBasketRoutes(
-      (id) => this.environments.get(id).services.informationBasket,
-    );
+    const onboarding = () => createLocalLongTermMemoryOnboardingService({
+      rootDir: options.rootDir ?? process.cwd(),
+      providerAdapters: options.providerAdapters,
+      configPath: options.configPath ?? process.env.LLM_RUNTIME_CONFIG_FILE,
+      backup: false,
+    });
+    const usage = new EmbeddingProfileUsage(environments, onboarding);
+    this.memoryOnboarding = new LongTermMemoryOnboardingRoutes(onboarding, usage);
+    this.informationBasket = new InformationBasketRoutes(id => environments.get(id).services.informationBasket, usage);
     this.skillManagement = new SkillManagementRoutes(
       (id) => this.environments.get(id).services.personalSkills,
       (id) => this.environments.get(id).services.builtinSkills,
@@ -487,6 +486,7 @@ export class LocalRuntimeApiRouter {
     if (
       await this.memoryOnboarding.handle({
         method,
+        environmentId,
         route,
         url,
         body,

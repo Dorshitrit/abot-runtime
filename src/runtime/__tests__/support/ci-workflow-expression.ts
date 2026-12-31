@@ -1,6 +1,7 @@
 import { data, Evaluator, Lexer, Parser } from "@actions/expressions";
 
 export type CiScenario = Readonly<{
+  cancelled?: boolean;
   eventName?: string;
   action?: string;
   privateRepository?: boolean;
@@ -18,7 +19,7 @@ export function evaluateCiExpression(
   expression: string,
   overrides: CiScenario = {},
   environment: Readonly<Record<string, string>> = {},
-): Readonly<{ value: data.ExpressionData; alwaysCalls: number }> {
+): Readonly<{ value: data.ExpressionData }> {
   const scenario = {
     eventName: "pull_request",
     action: "synchronize",
@@ -57,21 +58,18 @@ export function evaluateCiExpression(
     }),
     data.reviver,
   ) as data.Dictionary;
-  let alwaysCalls = 0;
-  const always = {
-    name: "always",
-    minArgs: 0,
-    maxArgs: 0,
-    call: () => {
-      alwaysCalls++;
-      return new data.BooleanData(true);
+  const statusFunctions = [
+    { name: "always", minArgs: 0, maxArgs: 0, call: () => new data.BooleanData(true) },
+    {
+      name: "cancelled",
+      minArgs: 0,
+      maxArgs: 0,
+      call: () => new data.BooleanData(scenario.cancelled ?? false),
     },
-  };
+  ];
   const source = expression.trim().replace(/^\$\{\{([\s\S]*)\}\}$/u, "$1");
   const tokens = new Lexer(source).lex().tokens;
-  const parsed = new Parser(tokens, ["github", "vars", "env"], [always]).parse();
-  return {
-    value: new Evaluator(parsed, context, new Map([["always", always]])).evaluate(),
-    alwaysCalls,
-  };
+  const parsed = new Parser(tokens, ["github", "vars", "env"], statusFunctions).parse();
+  const functions = new Map(statusFunctions.map((fn) => [fn.name, fn]));
+  return { value: new Evaluator(parsed, context, functions).evaluate() };
 }

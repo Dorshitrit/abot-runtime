@@ -7,6 +7,9 @@ import {
   CAPABILITY_ANALYSIS_RESULT_INSTRUCTION,
 } from "../capability-execution-instructions.js";
 
+export const EXECUTION_REASONING_RETRY_INSTRUCTION =
+  "Your previous reasoning became repetitive. Make a short plan of at most two steps, then choose only the first action.";
+
 export type ExecutionAgentInstructionOptions = {
   stableContract?: boolean;
   hasCapabilities: boolean;

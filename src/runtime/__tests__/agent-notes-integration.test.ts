@@ -82,6 +82,21 @@ async function fixture(stable = false) {
   return { database, chat };
 }
 
+it("delivers user-owned reply defaults without a summary and projects the user's clock", async () => {
+  const { database, chat } = await fixture();
+  const defaults = { firstName: "ExampleName", preferredLanguage: "he", responseStyle: "concise" };
+  await database.change({ kind: "notes", requestId: "prefs", expectedRevision: 0,
+    preferences: { ...defaults, timeZone: "Asia/Kathmandu" } });
+  const calls = await chat("personal", [
+    { step: "execution.decision", output: respond },
+    { step: "execution.response", output: "Done." },
+  ]);
+  for (const call of calls) {
+    expect(capsules(call, kind)).toMatchObject([{ notes: "", preferences: defaults }]);
+    expect(capsules(call, "runtime_request_time_v1")).toMatchObject([{ timeZone: "Asia/Kathmandu" }]);
+  }
+});
+
 it.each([true, false])("updates only the summary on the first decision without discovery (stable %s)", async stable => {
   const { database, chat } = await fixture(stable);
   const details = "Private supporting detail";

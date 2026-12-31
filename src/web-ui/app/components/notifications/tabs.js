@@ -1,12 +1,7 @@
-function notificationTabIndexForKey(key, index, count) {
-  if (key === "Home") return 0;
-  if (key === "End") return count - 1;
-  if (key === "ArrowRight") return (index + 1) % count;
-  if (key === "ArrowLeft") return (index + count - 1) % count;
-  return -1;
-}
+import { bindViewTabControls } from "../view-tabs.js";
 
 export function createNotificationTabs(root) {
+  const toolbar = root.querySelector(".notifications-toolbar");
   const tabs = ["notifications", "settings"].map((name) => ({
     name,
     button: root.querySelector(`[data-notification-tab="${name}"]`),
@@ -30,20 +25,14 @@ export function createNotificationTabs(root) {
       tab.button.tabIndex = active ? 0 : -1;
       tab.button.classList.toggle("active", active);
     }
+    if (toolbar) toolbar.hidden = name !== "notifications";
     if (focus) selected.button.focus();
     return true;
   }
 
-  tabs.forEach((tab, index) => {
-    if (!hasNotificationTabSurface(tab)) return;
-    tab.button.addEventListener("click", () => activate(tab.name));
-    tab.button.addEventListener("keydown", (event) => {
-      const nextIndex = notificationTabIndexForKey(event.key, index, tabs.length);
-      if (nextIndex < 0) return;
-      event.preventDefault();
-      activate(tabs[nextIndex].name, { focus: true });
-    });
-  });
+  const controls = tabs.filter(hasNotificationTabSurface).map(tab => tab.button);
+  bindViewTabControls(controls, (button, keyboard) =>
+    activate(button.dataset.notificationTab, { focus: keyboard }));
   activate("notifications");
   return { activate };
 }

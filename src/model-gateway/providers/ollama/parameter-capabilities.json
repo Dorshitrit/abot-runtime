@@ -1,5 +1,6 @@
 {
   "provider": "ollama",
+  "streamsFullReasoning": true,
   "nativeOptions": true,
   "parameters": {
     "temperature": { "path": ["options", "temperature"], "min": 0 },

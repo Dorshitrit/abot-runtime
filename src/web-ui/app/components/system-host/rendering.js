@@ -4,6 +4,7 @@ import { renderConnectionCard, renderComputerMetadata } from "./connection-card.
 import { shouldRenderNativeWindowsAccess, renderNativeWindowsAccess } from "./native-windows-access.js";
 import { macPermissionSummary, renderMacPermissionPreparation } from "./macos-permission-rendering.js";
 import {
+  hasLocalMacSetup,
   renderMacSetupAction,
   renderMacSetupNotice,
   renderMacConnectionInstructions,
@@ -82,10 +83,12 @@ function setupDownloadHasExpired(downloaded) {
   if (!downloaded?.expiresAt) return false;
   return Date.parse(downloaded.expiresAt) <= Date.now();
 }
-function shouldShowSetupReadinessNote(snapshot) {
+function shouldShowSetupReadinessNote(snapshot, manualMac) {
+  if (manualMac) return false;
   if (hostSetupIsReady(snapshot)) return false;
+  if (hasLocalMacSetup(snapshot)) return false;
   const platforms = snapshot?.readiness?.platforms || [];
-  if (platforms.length === 1 && platforms[0] === "windows") return false;
+  if (platforms.includes("windows")) return false;
   return Boolean(snapshot?.readiness?.message);
 }
 function renderSetupDownload(downloaded) {
@@ -126,7 +129,7 @@ function canRenderCompactConnection(input) {
 export function renderSystemHostConnection(input) {
   if (shouldRenderNativeWindowsAccess(input))
     return renderNativeWindowsAccess(input);
-  if (input.supported && windowsStorePanelIsAvailable(input.snapshot)) {
+  if (input.supported && windowsStorePanelIsAvailable(input.snapshot, input.manualMac)) {
     return renderWindowsStoreSetup({
       snapshot: input.snapshot, invitation: input.windowsStoreInvitation,
       attempt: input.windowsStoreAttempt, disabled: input.busy,
@@ -151,7 +154,7 @@ export function renderSystemHostConnection(input) {
     error: input.error, message: input.message,
     details: compact ? permissions : `
       ${input.supported ? renderMacSetupNotice(snapshot) + renderMacConnectionInstructions(input.manualMac) : ""}
-      ${shouldShowSetupReadinessNote(snapshot) ? `<p class="system-host-note">${escapeHtml(snapshot.readiness.message)}</p>` : ""}
+      ${shouldShowSetupReadinessNote(snapshot, input.manualMac) ? `<p class="system-host-note">${escapeHtml(snapshot.readiness.message)}</p>` : ""}
       ${hasDownloadablePlatform(snapshot) && input.supported ? "<p class=\"system-host-note\">Download setup for the computer hosting ABot, then open the downloaded file. It checks prerequisites and connects automatically. Follow any permission prompts shown by your operating system.</p>" : ""}
       ${renderSetupDownload(input.downloaded)}
       ${permissions}

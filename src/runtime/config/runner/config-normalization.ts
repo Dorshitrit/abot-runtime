@@ -1,4 +1,4 @@
-import { CONTROLS_TIMEOUT_BY_PROVIDER_MS } from "../../../model-gateway/policy/provider-step-timeouts.js";
+import { LOCAL_STEP_TIMEOUTS_MS } from "../../../model-gateway/policy/provider-step-timeouts.js";
 import { MODEL_STEPS } from "../../../shared/model-steps.js";
 import {
   REQUEST_INVOKED_STEP_IDS,
@@ -29,6 +29,10 @@ type MaterializeStepParams = Readonly<{
 
 const registeredStepIds = new Set<string>(REQUEST_INVOKED_STEP_IDS);
 const DEFAULT_CAPABILITY_CONTROLS_TIMEOUT_MS = 180_000;
+const reasoningDecisionSteps = new Set<string>([
+  MODEL_STEPS.EXECUTION_DECISION, MODEL_STEPS.AUDITOR_DECISION,
+  MODEL_STEPS.SUPERVISOR_DECISION, MODEL_STEPS.WORKER_DECISION,
+]);
 // Older runner files may contain these overrides. Never resolve their instruction refs.
 const retiredStepIds = new Set([
   "spark_home.calibration",
@@ -169,10 +173,12 @@ function sparseStepOverrideIsEmpty(
 }
 
 function inheritedStepTimeout(stepId: string, defaultMs: number): RequestStepConfig {
+  if (reasoningDecisionSteps.has(stepId))
+    return { timeoutMs: defaultMs, reasoningTimeoutsMs: LOCAL_STEP_TIMEOUTS_MS };
   if (stepId !== MODEL_STEPS.CAPABILITY_CONTROLS) return { timeoutMs: defaultMs };
   return {
     timeoutMs: Math.max(defaultMs, DEFAULT_CAPABILITY_CONTROLS_TIMEOUT_MS),
-    providerTimeoutsMs: CONTROLS_TIMEOUT_BY_PROVIDER_MS,
+    providerTimeoutsMs: LOCAL_STEP_TIMEOUTS_MS,
   };
 }
 

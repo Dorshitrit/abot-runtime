@@ -121,13 +121,7 @@ export function renderDetail({ page, query, hidden, edits }) {
   const controls = query.rowId
     ? '<button data-do="clear-view">Show all rows</button>'
     : `${searchBox(query.search, "Search rows")}${filterPanel(table.columns, query)}`;
-  return `<div class="tables-line"><div class="tables-actions"><button data-do="catalog">${icon("back")}All tables</button>
-      ${iconButton("refresh", "sync", "Refresh rows")}</div>
-    <div class="tables-actions">
-      <button data-do="structure">${icon("settings")}Edit table</button>
-      ${iconButton("delete-table", "trash", "Delete table")}
-    </div></div>
-    <div class="tables-heading"><h3 dir="auto">${text(table.name)}</h3>
+  return `<div class="tables-heading"><h3 dir="auto">${text(table.name)}</h3>
       <p dir="auto">${text(table.description)}</p>
       <small>Updated ${text(formatTime(table.updatedAt))} by ${text(table.updatedBy)}</small>
     </div>

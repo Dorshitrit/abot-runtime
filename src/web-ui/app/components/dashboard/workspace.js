@@ -18,9 +18,12 @@ export function createDashboardWorkspace({ root, actions, passiveLearning }) {
     <div class="home-workspace-content">
       <div class="home-hero">
         <div class="home-greeting" data-home-greeting></div>
-        <div class="home-tables-tip" data-dashboard-tables hidden></div>
-        <div data-home-errors></div>
-        <section class="home-panel home-learning-panel" data-dashboard-learning hidden><div data-dashboard-learning-content></div></section>
+        <div class="home-hero-actions">
+          <div class="home-memory-tip" data-dashboard-memory hidden></div>
+          <div class="home-tables-tip" data-dashboard-tables hidden></div>
+          <div data-home-errors></div>
+          <section class="home-panel home-learning-panel" data-dashboard-learning hidden><div data-dashboard-learning-content></div></section>
+        </div>
       </div>
       <section class="home-agents" data-home-agents aria-label="Agents" hidden></section>
       <section class="home-panel home-resources-panel" aria-label="Resources needing attention" data-dashboard-resources hidden></section>
@@ -132,7 +135,7 @@ export function createDashboardWorkspace({ root, actions, passiveLearning }) {
   function render(snapshot) {
     currentSnapshot = snapshot;
     const setupRequired = snapshot.composerAvailable === false;
-    if (!setupRequired) renderHomeGreeting(greeting);
+    if (!setupRequired) renderHomeGreeting(greeting, new Date(), snapshot.personalPreferences);
     connections.hidden = setupRequired;
     const resourceAttention = snapshot.resourceAttention || {};
     resourcesPanel.hidden = setupRequired || !hasDashboardResourceAttention(resourceAttention);

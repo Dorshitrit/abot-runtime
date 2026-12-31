@@ -1,3 +1,18 @@
+import { isKnownModelProviderType } from "./model-provider-traits.js";
+
+// Built-in adapters declare listEmbeddingModels independently of chat discovery.
+// Custom adapters can still advertise support through their discovery response.
+export function canDiscoverEmbeddingModels(providerType) {
+  if (!providerType) return false;
+  if (!isKnownModelProviderType(providerType)) return true;
+  return providerType === "ollama";
+}
+
+export function manualEmbeddingModelHint(providerType) {
+  if (providerType !== "openai") return "";
+  return "ABot cannot list OpenAI embedding models. Enter the model ID manually.";
+}
+
 /** Shared catalog feedback for first-run setup and Memory settings. */
 export function describeEmbeddingModelDiscovery(catalog) {
   const models = Array.isArray(catalog?.models) ? catalog.models : [];

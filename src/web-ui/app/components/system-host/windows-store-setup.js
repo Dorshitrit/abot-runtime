@@ -3,15 +3,25 @@ import { renderConnectionCard, renderComputerMetadata } from "./connection-card.
 
 const companionStoreUrl = "https://apps.microsoft.com/detail/9PK2FDQQLQS9";
 
+// A paired computer takes precedence over the Runtime when they run on different hosts.
+function canTargetWindowsComputer(snapshot) {
+  if (snapshot.paired && snapshot.identity?.os) return snapshot.identity.os === "windows";
+  if (snapshot.collectionSource?.platform === "macos") return false;
+  if (snapshot.readiness.localSetupAvailable) return false;
+  return !snapshot.nativePermissions?.available;
+}
+
 export function windowsStoreSetupIsAvailable(snapshot) {
   const readiness = snapshot?.readiness;
   if (readiness?.ready === true) return false;
   if (!readiness?.platforms?.includes("windows")) return false;
+  if (!canTargetWindowsComputer(snapshot)) return false;
   if (readiness.restartRequired === true) return false;
   return ["setup_required", "companion"].includes(readiness.route);
 }
 
-export function windowsStorePanelIsAvailable(snapshot) {
+export function windowsStorePanelIsAvailable(snapshot, manualMac) {
+  if (manualMac) return false;
   if (windowsStoreSetupIsAvailable(snapshot)) return true;
   if (snapshot?.readiness?.restartRequired === true) return false;
   if (snapshot?.readiness?.route !== "companion") return false;

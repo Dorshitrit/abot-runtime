@@ -62,7 +62,7 @@ describe("anthropic setup profile", () => {
 
   test("does not give other providers the anthropic defaults", () => {
     const openai = buildModelConfig(template, "openai", "fixture");
-    expect(openai.contextWindowTokens).toBe(32768);
+    expect(openai.contextWindowTokens).toBe(256_000);
     expect(openai).not.toHaveProperty("supportsThinking");
     expect(openai).not.toHaveProperty("capabilities");
   });

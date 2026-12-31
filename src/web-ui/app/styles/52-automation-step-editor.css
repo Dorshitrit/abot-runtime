@@ -1,5 +1,6 @@
 .automation-step-preview { display: grid; gap: 12px; padding: 14px; }
-.automation-step-preview .automation-inline-inspector-heading { margin: 0; }
+.automation-step-preview .studio-panel-title { border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+#studio-step-panel:has(.automation-step-dock) .automation-step-preview { display: none; }
 .automation-step-preview h5 { margin: 0; color: var(--muted); font-size: var(--font-size-xs); font-weight: 600; }
 .automation-step-preview p { margin: 0; line-height: 1.5; }
 .automation-step-preview-description { color: var(--text); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
@@ -63,6 +64,16 @@
 .automation-step-discard .automation-actions { justify-content: flex-start; }
 .automation-step-discard[hidden] { display: none; }
 
+.automation-step-dialog-heading p { display: flex; align-items: center; gap: 7px; }
+.automation-step-dialog-navigation .workspace-link { padding: 5px; }
+.automation-step-dialog:not(.automation-step-dock) [data-step-expand] { display: none; }
+.automation-step-dialog-content .automation-node-contract > summary { color: var(--text); font-size: var(--font-size-lg); }
+.automation-step-dialog-content .automation-node-contract[open] > summary { margin-bottom: 12px; }
+.automation-step-dialog-content .automation-node-contract label { margin-top: 10px; }
+.automation-step-dialog-content :is(input:not([type="checkbox"]), select, textarea) { font-size: var(--font-size-lg); }
+.automation-step-dialog-content label { min-width: 0; font-size: var(--font-size-md); }
+.automation-step-dialog-content .automation-agent-tools { min-inline-size: 0; }
+
 @media (max-width: 680px) {
   .automation-step-dialog { width: calc(100vw - 20px); max-height: calc(100dvh - 20px); border-radius: 9px; }
   .automation-step-dialog-heading, .automation-step-dialog-content, .automation-step-dialog-footer, .automation-step-discard { padding: 16px; }
@@ -71,3 +82,38 @@
   .automation-step-dialog-footer { align-items: stretch; flex-direction: column; gap: 10px; }
   .automation-step-dialog-footer .automation-actions { justify-content: space-between; }
 }
+
+/* The same form can move between the dock and its expanded modal without losing edits. */
+.automation-step-dialog.automation-step-dock {
+  position: static;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  overflow-wrap: anywhere;
+}
+.automation-step-dock .automation-step-dialog-heading {
+  padding: 12px 16px;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.automation-step-dock .automation-step-dialog-heading p { color: var(--text); font-size: var(--font-size-lg); font-weight: 500; margin: 0; }
+.automation-step-dock .automation-step-dialog-heading h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.automation-step-dock .automation-step-dialog-content .automation-agent-tools > legend { color: var(--text); font-size: var(--font-size-md); }
+.automation-step-dock .automation-step-dialog-heading > div:first-child { flex: 1 1 95px; min-width: 0; }
+.automation-step-dock .automation-step-dialog-navigation { gap: 2px; }
+.automation-step-dock .automation-step-dialog-navigation > button[data-step-direction] { background: transparent; border: 0; width: 28px; }
+.automation-step-dock .automation-step-dialog-content { padding: 16px 18px; }
+.automation-step-dock .automation-step-dialog-content :is(form, .automation-binding-row, .automation-agent-operations) {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.automation-step-dock .automation-step-dialog-content textarea[name="prompt"] { min-height: 108px; }
+.automation-step-dock .automation-step-dialog-content .automation-input-notice { margin: 0; color: var(--muted); font-size: var(--font-size-md); }
+.automation-step-dock .automation-step-dialog-footer { padding: 12px 16px; justify-content: flex-end; }
+.automation-step-dock .automation-step-dialog-footer > span { display: none; }
+.automation-step-dock .automation-step-dialog-footer .automation-actions { justify-content: end; }
+.automation-step-dock .automation-step-dialog-footer button { font-size: var(--font-size-md); }

@@ -9,12 +9,12 @@ import { readWorkspaceRoute, workspaceRouteUrl } from "../../web-ui/app/lib/work
 const skill = { skillId: "personal/one", name: "My guide", description: "Team conventions", source: "personal", revision: 2, archived: false, content: "Existing guidance" };
 const snapshot = { items: [skill], skill, draft: skill.content, dirty: false, archived: false,
   loading: false, reading: false, mutation: "", error: "", message: "" };
-function createView(confirmArchive = vi.fn(() => false)) {
+function createView(confirmArchive = vi.fn(() => false), supportsBuiltin = true) {
   const document = {} as ConstructorParameters<typeof FakeElement>[1];
   document.createElement = (tag) => new FakeElement(tag, document);
   document.documentElement = document.createElement("html"); document.body = document.createElement("body");
   const root = document.createElement("section"); document.body.append(root);
-  const actions = { beginCreate: vi.fn(), cancelCreate: vi.fn(), setCreationField: vi.fn(), select: vi.fn(), setFilter: vi.fn(),
+  const actions = { snapshot: () => ({ ...snapshot, supportsBuiltin }), beginCreate: vi.fn(), cancelCreate: vi.fn(), setCreationField: vi.fn(), select: vi.fn(), setFilter: vi.fn(),
     setBuiltinEnabled: vi.fn(), setDraft: vi.fn(), save: vi.fn(),
     archive: vi.fn(), restore: vi.fn(), refresh: vi.fn(), reloadSelected: vi.fn() };
   const view = createSkillsWorkspace({ root, actions, confirmArchive }); view.render(snapshot);
@@ -108,7 +108,7 @@ test("ABot shows a separate read-only document with a labeled switch per Skill",
   const state = { ...snapshot, builtin: true, supportsBuiltin: true, environmentId: "staging", skill: builtin,
     items: [builtin, { ...builtin, skillId: "other", name: "Second", enabled: true }, skill] };
   view.render(state);
-  expect(tab.getAttribute("aria-pressed")).toBe("true");
+  expect(tab.getAttribute("aria-selected")).toBe("true");
   expect(root.querySelector("[data-skills-intro]")!.textContent).toContain("staging");
   expect(root.querySelector("[data-skills-form]")!.hidden).toBe(true);
   expect(root.querySelector("[data-skills-new]")!.hidden).toBe(true);
@@ -142,4 +142,72 @@ test("ABot shows a separate read-only document with a labeled switch per Skill",
   expect(reader.hidden).toBe(true);
   expect(reader.textContent).toBe("");
   expect(root.querySelector("[data-skills-form]")!.hidden).toBe(false);
+});
+
+test("filtering the list preserves the selected Skill draft and clears on a committed tab change", () => {
+  const { root, actions, view } = createView();
+  const other = { ...skill, skillId: "personal/two", name: "Journal", description: "Daily notes" };
+  const state = { ...snapshot, items: [skill, other], draft: "In progress", dirty: true };
+  view.render(state);
+  const search = root.querySelector("[data-skills-search]")!;
+  const rows = root.querySelectorAll(".skills-list-row");
+  search.value = "DAILY notes";
+  search.dispatch("input");
+  expect(rows.map(row => row.hidden)).toEqual([true, false]);
+  search.value = "personal/one";
+  search.dispatch("input");
+  expect(rows.map(row => row.hidden)).toEqual([false, true]);
+  search.value = "missing";
+  search.dispatch("input");
+  expect(root.querySelector("[data-skills-no-match]")!.hidden).toBe(false);
+  expect(root.querySelector("[data-skills-content]")!.value).toBe("In progress");
+  expect(actions.select).not.toHaveBeenCalled();
+  expect(actions.setDraft).not.toHaveBeenCalled();
+  root.querySelector('[data-skills-filter="archived"]')!.dispatch("click");
+  expect(actions.setFilter).toHaveBeenCalledExactlyOnceWith("archived");
+  expect(search.value).toBe("missing");
+  view.render({ ...snapshot, archived: true, skill: null });
+  expect(search.value).toBe("");
+  expect(root.querySelector("[data-skills-no-match]")!.hidden).toBe(true);
+});
+
+test("list and detail navigation keeps the selected record without changing it", async () => {
+  const { root, actions, view } = createView();
+  const layout = root.querySelector("[data-skills-layout]")!;
+  const original = root.querySelector("[data-skill-id]")!;
+  root.querySelector("[data-skills-back]")!.dispatch("click");
+  expect(layout.dataset.showDetails).toBe("false");
+  expect(root.ownerDocument.activeElement).toBe(original);
+  actions.select.mockResolvedValue(true);
+  original.dispatch("click");
+  await Promise.resolve();
+  expect(layout.dataset.showDetails).toBe("true");
+  view.render({ ...snapshot, skill: null, reading: true });
+  view.render(snapshot);
+  expect(layout.dataset.showDetails).toBe("true");
+  expect(actions.select).toHaveBeenCalledExactlyOnceWith(skill.skillId);
+  expect(actions.save).not.toHaveBeenCalled();
+});
+
+test("keyboard navigation skips unsupported tabs and waits for the controller's discard guard", async () => {
+  const { root, actions, view } = createView(undefined, false);
+  const active = root.querySelector('[data-skills-filter="active"]')!;
+  const archived = root.querySelector('[data-skills-filter="archived"]')!;
+  active.focus();
+  const keydown = active.listeners.get("keydown")![0];
+  actions.setFilter.mockResolvedValue(false);
+  keydown({ key: "End", preventDefault: vi.fn() });
+  await Promise.resolve();
+  expect(actions.setFilter).toHaveBeenCalledExactlyOnceWith("archived");
+  expect(active.getAttribute("aria-selected")).toBe("true");
+  expect(root.ownerDocument.activeElement).toBe(active);
+  actions.setFilter.mockImplementation(async () => {
+    view.render({ ...snapshot, archived: true, skill: null });
+    return true;
+  });
+  keydown({ key: "ArrowLeft", preventDefault: vi.fn() });
+  await Promise.resolve();
+  expect(archived.getAttribute("aria-selected")).toBe("true");
+  expect(root.ownerDocument.activeElement).toBe(archived);
+  expect(root.querySelector("[data-skills-panel]")!.getAttribute("aria-labelledby")).toBe(archived.getAttribute("id"));
 });

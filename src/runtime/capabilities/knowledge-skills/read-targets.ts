@@ -1,3 +1,4 @@
+import { skillDiscoveryNames } from "../../knowledge-skills/discovery-names.js";
 import { PERSONAL_SKILL_LIMITS } from "../../knowledge-skills/personal-contracts.js";
 import {
   isKnowledgeSkillId, KNOWLEDGE_SKILL_ID_MAX_LENGTH, KNOWLEDGE_SKILL_READ_MAX_ITEMS,
@@ -13,9 +14,15 @@ export function isKnowledgeSkillReadReference(value: unknown): value is string {
   return value.trim() === value;
 }
 
-function matchesSkillReadReference(skill: KnowledgeSkillDocument, reference: string): boolean {
-  if (skill.skillId === reference) return true;
-  return skill.name === reference;
+function skillNameLookup(store: KnowledgeSkillStore) {
+  const catalog = store.list();
+  const labels = skillDiscoveryNames(store, catalog);
+  return (reference: string) => catalog.filter(skill =>
+    skill.name === reference || labels.get(skill.skillId) === reference);
+}
+
+function matchesListedIdentity(skill: KnowledgeSkillDocument, listed: KnowledgeSkillMetadata): boolean {
+  return skill.skillId === listed.skillId && skill.name === listed.name;
 }
 
 function exceedsSkillReadLimit(count: number): boolean {
@@ -30,18 +37,20 @@ type ResolvedSkillRead =
 export function resolveKnowledgeSkillReadTargets(
   store: KnowledgeSkillStore, references: readonly string[],
 ): ResolvedSkillRead {
-  let catalog: readonly KnowledgeSkillMetadata[] | undefined;
+  let lookup: ReturnType<typeof skillNameLookup> | undefined;
   const skills = new Map<string, KnowledgeSkillDocument>();
   for (const reference of references) {
     const exactId = isKnowledgeSkillId(reference) ? store.read(reference) : undefined;
+    if (exactId && exactId.skillId !== reference) return { ok: false, errorCode: "knowledge_skill_not_found" };
     const matches = exactId
       ? [exactId]
-      : (catalog ??= store.list()).filter(({ name }) => name === reference);
+      : (lookup ??= skillNameLookup(store))(reference);
     if (matches.length === 0) return { ok: false, errorCode: "knowledge_skill_not_found" };
-    for (const { skillId } of matches) {
+    for (const listed of matches) {
+      const { skillId } = listed;
       const skill = exactId ?? skills.get(skillId) ?? store.read(skillId);
       if (!skill) return { ok: false, errorCode: "knowledge_skill_not_found" };
-      if (!matchesSkillReadReference(skill, reference))
+      if (!matchesListedIdentity(skill, listed))
         return { ok: false, errorCode: "knowledge_skill_not_found" };
       if (skills.has(skillId)) continue;
       if (exceedsSkillReadLimit(skills.size + 1))

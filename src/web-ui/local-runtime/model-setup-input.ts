@@ -5,7 +5,7 @@ import {
   parseBaseUrl,
   parseContextWindowTokens,
 } from "../../../scripts/runtime-setup-files.js";
-import { parseSetupModelOptions, type SetupModelOptions } from "../../../scripts/runtime-setup-model-options.js";
+import { parseSetupModelOptions, SetupExecutionPolicyError, type SetupModelOptions } from "../../../scripts/runtime-setup-model-options.js";
 import { supportsProviderAddress, parseProviderCredentialEnvironment } from "../../../scripts/runtime-setup-provider-options.js";
 import { isRecord } from "../../runtime/config/utils.js";
 
@@ -176,6 +176,7 @@ export function parseModelSetupInput(
   requireAllowedFields(body, [
     "profileId",
     "model",
+    "executionPolicy",
     "contextWindowTokens",
     "supportsThinking",
     "reasoningBudget",
@@ -187,6 +188,8 @@ export function parseModelSetupInput(
   ]);
   let modelOptions: SetupModelOptions;
   try { modelOptions = parseSetupModelOptions(body); } catch (error) {
+    if (error instanceof SetupExecutionPolicyError)
+      throw new ModelSetupError("invalid_model_execution_policy", error.message);
     throw new ModelSetupError("invalid_model_reasoning", (error as Error).message);
   }
   const profileId = requirePortableModelProfileId(

@@ -21,7 +21,7 @@ export function buildSupervisorResponseInstructions(params: {
     : CONVERSATION_MEMORY_RESPONSE_GUIDANCE;
   return [
     "You are Supervisor, the root role. Only you write the final answer to the user.",
-    "Use the language of the user's latest message throughout. If too brief to tell, use their most recent substantive message. Translate any assistant, role, runtime or tool text you include. Preserve exact names and paths.",
+    "Use the language explicitly requested by the user, otherwise their shared preferredLanguage, otherwise the language of their latest message. If too brief to tell, use their most recent substantive message. Translate any assistant, role, runtime or tool text you include. Preserve exact names and paths.",
     "Return only the answer as plain text. Omit JSON wrappers, routing decisions, status envelopes and hidden reasoning.",
     "For this run, trust runtime state and results within their scope and status over plans, recommendations, summaries or assistant claims. Distinguish accepted or pending work from confirmed effects. Missing details prove neither success, failure nor unavailability.",
     ...(params.hasWorkerSteeringHandoff

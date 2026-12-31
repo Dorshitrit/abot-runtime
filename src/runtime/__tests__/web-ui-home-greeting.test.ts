@@ -12,6 +12,30 @@ function greetingRoot() {
 afterEach(() => vi.useRealTimers());
 
 describe("Home greeting", () => {
+  test("keeps the English greeting and the saved name and day in the chosen zone until a new render", () => {
+    vi.useFakeTimers({ now: new Date("2026-12-29T22:59:59Z") });
+    const root = greetingRoot();
+    renderHomeGreeting(root, new Date(), {
+      firstName: "דור <b>", preferredLanguage: "he", timeZone: "Asia/Jerusalem",
+    });
+    expect(root.querySelector("h1")?.textContent).toBe("Good evening, דור <b>.");
+    expect(root.querySelector("h1")?.querySelector("b")).toBeNull();
+    expect(root.querySelector("time")?.getAttribute("datetime")).toBe("2026-12-30");
+    renderHomeGreeting(root);
+    vi.advanceTimersByTime(1_000);
+    expect(root.querySelector("h1")?.textContent).not.toContain("דור");
+    expect(vi.getTimerCount()).toBe(1);
+  });
+
+  test.each(["he", "ja", "ar", "fr"])("ignores the agent reply language %s with and without a name", preferredLanguage => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 29, 18) });
+    const root = greetingRoot();
+    renderHomeGreeting(root, new Date(), { preferredLanguage, firstName: " Dor " });
+    expect(root.querySelector("h1")?.textContent).toBe("Good evening, Dor.");
+    renderHomeGreeting(root, new Date(), { preferredLanguage });
+    expect(root.querySelector("h1")?.textContent).toBe("Good evening.");
+  });
+
   test("uses the local clock and updates a visible Home only on the next boundary", () => {
     vi.useFakeTimers({ now: new Date(2026, 11, 29, 11, 59, 59) });
     const root = greetingRoot();

@@ -4,6 +4,69 @@ All notable changes to this project should be documented in this file.
 
 This project follows semantic versioning after the first public release.
 
+## 3.2.0 - 2026-12-31
+
+You can now edit a workflow while keeping the whole graph in view, open an
+Agent chat without leaving your workspace and choose how a local model
+handles tasks. Optional setup questions help ABot tailor replies to you.
+
+### Upgrading from 3.1.0
+
+- **Studio workflows.** A change to a model's effective decision timeout
+  or reasoning extension can stop a published workflow before it starts.
+  If you see `automation_contract_changed`, review the affected steps,
+  [publish a new revision](docs/troubleshooting.md#abot-studio-reports-automation_contract_changed)
+  and start a new run. Replaying a run still uses its original revision.
+- **Agent Notes.** Existing notes need no migration. Sharing with Supervisors
+  is off by default. Access follows the profile ID, so revoke it before
+  reusing that ID for another model.
+
+### Added
+
+- ABot Studio now shows a workflow canvas beside the step editor. Start
+  from a template, inspect connections and filter past runs by date.
+- When adding a llama.cpp or Ollama model, choose an Execution Agent (EA)
+  to work directly or a Supervisor Agent (SA) to delegate work and check
+  results. You can change the route later in **Models**.
+- In **Agent Notes**, set your name, preferred language, time zone and
+  reply style. During setup, you can review and edit the notes ABot drafts
+  from your answers before saving them.
+- In **Tables → Agent Notes**, you can give individual Supervisors read-only
+  access to your preferences and summary. Both the environment and the
+  model profile must allow Tables access. Supervisors cannot read the
+  Details field, and Workers receive no note text.
+- Open an Agent chat from the sidebar over your current workspace. Move
+  or expand the chat and return to the work underneath.
+
+### Changed
+
+- Home greets you by name. New schedules use your preferred time zone when
+  set. An explicit choice takes precedence, and existing schedules keep
+  their time zones.
+- Memory shows which embedding profile is active, which changes need a
+  restart and which profiles are still in use.
+- You can see the model provider in **Schedules**. The built-in Studio
+  skill helps agents distinguish scheduled chats from workflows with
+  connected steps.
+- On llama.cpp and Ollama, active reasoning before the first answer can
+  extend a decision deadline up to six minutes from the start of the step.
+  Longer deadlines remain in effect. Explicit step and model calibration
+  timeouts stay fixed.
+
+### Fixed
+
+- On llama.cpp and Ollama, ABot can detect repeated text or JSON patterns
+  in streamed reasoning before the answer starts. It can retry once within
+  the same deadline. On the EA route, the retry asks for a shorter plan
+  when space allows.
+- Local setup refreshes model and embedding choices when you change
+  connections or add a GGUF file. Going back in setup preserves saved
+  llama.cpp thinking settings. Selecting **Inherit** or turning thinking
+  off clears the previous budget override.
+- Studio keeps unsaved edits when the workspace refreshes.
+- Plugin updates now wait briefly for background polls to finish and
+  defer activation if the Runtime is still busy.
+
 ## 3.1.0 - 2026-12-30
 
 ABot can now read documents you attached earlier in the same chat, follow

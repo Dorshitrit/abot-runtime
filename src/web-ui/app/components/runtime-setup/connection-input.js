@@ -10,6 +10,9 @@ export function runtimeSetupConnectionInput(state, container, fieldError) {
     return null;
   }
   const input = { provider: state.provider, ...result.input };
+  if (state.executionPolicy) input.executionPolicy = state.executionPolicy;
+  if (state.tablesAccess && (!state.existingModel || state.editableConnection?.revision))
+    input.tablesAccess = state.tablesAccess;
   if (state.editableConnection?.revision)
     input.connectionRevision = state.editableConnection.revision;
   if (state.provider === "openai-chatgpt") {

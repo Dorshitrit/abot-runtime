@@ -323,8 +323,8 @@ describe("long-term memory Web UI presentation", () => {
     }));
     expect(markup.match(/Saved from chat/g)).toHaveLength(1);
     expect(markup.match(/Added through API/g)).toHaveLength(1);
-    expect(markup).toContain('dir="auto">הכיסא שלי כחול.</div>');
-    expect(markup).toContain('dir="auto">Alex prefers concise answers.</div>');
+    expect(markup).toContain('dir="auto">הכיסא שלי כחול.</span>');
+    expect(markup).toContain('dir="auto">Alex prefers concise answers.</span>');
   });
 
   test("parses tags, confirms the exact record, and renders only safe fields", () => {
@@ -384,7 +384,7 @@ describe("long-term memory Web UI presentation", () => {
     ).toContain("sensitive");
   });
 
-  test("keeps long content collapsible and places edit forms beside the selected record", () => {
+  test("keeps long content collapsible and opens the selected record in a separate editor", () => {
     const longRecord = {
       ...STORED_RECORD,
       content: "A detailed preference. ".repeat(20),
@@ -407,9 +407,11 @@ describe("long-term memory Web UI presentation", () => {
     const markup = renderMemoryRecordList(view);
     expect(markup).toContain('data-memory-management-action="toggle-content"');
     expect(markup).toContain('aria-expanded="false"');
-    expect(markup.indexOf("memory-record")).toBeLessThan(
-      markup.indexOf("memory-editor-card"),
-    );
-    expect(renderMemoryRecordEditor(view)).toContain('rows="3"');
+    expect(markup).not.toContain("data-memory-editor-content");
+    const editor = renderMemoryRecordEditor(view);
+    expect(editor).toContain("<dialog");
+    expect(editor).toContain("data-memory-editor-content");
+    expect(editor).toContain(longRecord.content);
+    expect(editor).toContain('rows="4"');
   });
 });

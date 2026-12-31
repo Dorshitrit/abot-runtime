@@ -64,10 +64,8 @@ function fixture() {
 }
 
 describe("model plugin view state", () => {
-  test("scopes disclosures to the model, preserves inner state on outer close, and resets every kind", () => {
+  test("scopes each plugin and saved rules disclosure to its model and resets both", () => {
     const f = fixture();
-    const firstSection = disclosure({ modelPluginSection: "first" });
-    const secondSection = disclosure({ modelPluginSection: "second" });
     const firstPlugin = disclosure({
       modelId: "first",
       modelPluginDetails: "files",
@@ -79,26 +77,20 @@ describe("model plugin view state", () => {
     const firstRules = disclosure({ modelPluginRetained: "first" });
     const secondRules = disclosure({ modelPluginRetained: "second" });
     f.nodes.details = [
-      firstSection,
-      secondSection,
       firstPlugin,
       secondPlugin,
       firstRules,
       secondRules,
     ];
     f.state.capture();
-    firstSection.open = false;
     firstRules.open = false;
-    f.state.remember(firstSection);
     f.state.remember(firstRules);
-    expect([...f.state.expandedSections]).toEqual(["second"]);
     expect([...f.state.expandedRetainedRules]).toEqual(["second"]);
     expect([...f.state.expandedPlugins]).toEqual([
       JSON.stringify(["first", "files"]),
       JSON.stringify(["second", "files"]),
     ]);
     f.state.reset();
-    expect(f.state.expandedSections.size).toBe(0);
     expect(f.state.expandedPlugins.size).toBe(0);
     expect(f.state.expandedRetainedRules.size).toBe(0);
   });
@@ -179,19 +171,17 @@ describe("model plugin view state", () => {
     expect(replacement.focus).toHaveBeenCalledOnce();
     expect(otherModel.focus).not.toHaveBeenCalled();
 
-    const section = control({}, disclosure({ modelPluginSection: "first" }));
-    f.nodes.controls = [section];
-    f.ownerDocument.activeElement = section;
-    f.state.capture();
     const rules = control({}, disclosure({ modelPluginRetained: "first" }));
-    const replacementSection = control(
-      {},
-      disclosure({ modelPluginSection: "first" }),
-    );
-    f.nodes.controls = [rules, replacementSection];
+    f.nodes.controls = [rules];
+    f.ownerDocument.activeElement = rules;
+    f.state.capture();
+    const otherRules = control({}, disclosure({ modelPluginRetained: "second" }));
+    const replacementRules = control({}, disclosure({ modelPluginRetained: "first" }));
+    f.nodes.controls = [replacement, otherRules, replacementRules];
     f.state.restore();
-    expect(rules.focus).not.toHaveBeenCalled();
-    expect(replacementSection.focus).toHaveBeenCalledOnce();
+    expect(replacement.focus).toHaveBeenCalledOnce();
+    expect(otherRules.focus).not.toHaveBeenCalled();
+    expect(replacementRules.focus).toHaveBeenCalledOnce();
   });
 
   test.each([

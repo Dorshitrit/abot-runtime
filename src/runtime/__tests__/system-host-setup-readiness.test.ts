@@ -52,7 +52,7 @@ describe("installation host readiness", () => {
     });
     resolve.mockRejectedValueOnce(new Error("exec format error"));
     expect(await readHostReadiness(unpaired, dependencies)).toMatchObject({
-      ready: false, directAccessReady: false, platforms: ["windows"], restartRequired: false,
+      ready: false, directAccessReady: false, platforms: ["windows"], restartRequired: false, message: expect.stringContaining("WSL"),
     });
     expect(resolve).toHaveBeenCalledTimes(2);
   });
@@ -67,8 +67,10 @@ describe("installation host readiness", () => {
 
   test("failed native shell discovery never reports ready or prescribes WSL repair", async () => {
     const resolve = resolveTarget().mockRejectedValue(new Error("missing shell"));
-    expect(await readHostReadiness(unpaired, {
+    const readiness = await readHostReadiness(unpaired, {
       facts: { platform: "darwin", kernelRelease: "Darwin" }, resolveTarget: resolve,
-    })).toMatchObject({ ready: false, directAccessReady: false, environment: "native", platforms: ["macos"], restartRequired: false });
+    });
+    expect(readiness).toMatchObject({ ready: false, directAccessReady: false, environment: "native", platforms: ["macos"], restartRequired: false });
+    expect(readiness.message).not.toMatch(/WSL|Windows/);
   });
 });

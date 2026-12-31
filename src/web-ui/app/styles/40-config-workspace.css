@@ -565,7 +565,7 @@
 
 .config-model-layout {
   display: grid;
-  grid-template-columns: 230px minmax(0, 1fr);
+  grid-template-columns: clamp(265px, 29%, 340px) minmax(0, 1fr);
   gap: 20px;
   min-width: 0;
   align-items: start;
@@ -579,25 +579,6 @@
   overflow: auto;
   border: 1px solid var(--config-line);
   border-radius: 8px;
-}
-
-.config-model-list-title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 34px;
-  padding: 0 12px 0 8px;
-  border-bottom: 1px solid var(--config-line);
-  color: var(--config-faint);
-  font-size: var(--font-size-xs);
-  font-weight: 400;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.config-model-list-title small {
-  color: inherit;
-  font-size: inherit;
 }
 
 .config-model-button {
@@ -661,16 +642,6 @@
   min-width: 0;
   padding-bottom: 20px;
   border-bottom: 1px solid var(--config-line);
-}
-
-.config-execution-route {
-  display: grid;
-  grid-template-columns: minmax(190px, 0.38fr) minmax(0, 1fr);
-  gap: 18px;
-  align-items: end;
-  min-width: 0;
-  padding-top: 14px;
-  border-top: 1px solid var(--config-line);
 }
 
 .config-execution-route > label {

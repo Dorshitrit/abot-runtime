@@ -1,0 +1,133 @@
+.config-execution-route {
+  display: grid;
+  grid-template-columns: minmax(9rem, 26%) minmax(0, 1fr);
+  align-items: center;
+  gap: 18px 14px;
+  padding-top: 18px;
+  border-top: 1px solid var(--config-line);
+}
+
+.config-route-options {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  font-size: var(--font-size-sm);
+}
+
+.config-route-options legend {
+  margin-bottom: 10px;
+  padding: 0;
+  color: var(--text);
+  font-size: var(--font-size-md);
+  font-weight: 500;
+}
+
+.config-route-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.config-route-choices .config-route-option {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 14px;
+  border: 1px solid var(--config-line);
+  border-radius: 8px;
+  cursor: pointer;
+  background: var(--config-control);
+  line-height: 1.5;
+}
+
+.model-setup-wizard .config-route-options {
+  --config-surface: var(--panel);
+  --config-control: color-mix(in srgb, var(--bg) 60%, var(--panel));
+  --config-line: var(--line);
+  --config-line-strong: var(--line-strong);
+  --config-muted: var(--muted);
+  container-type: inline-size;
+}
+
+@container (max-width: 520px) {
+  .model-setup-wizard .config-route-choices {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+:is(.models-section, .config-route-choices) [data-route="EA"] {
+  --route-color: var(--green);
+}
+:is(.models-section, .config-route-choices) [data-route="SA"],
+.model-select-route[data-route="SA"] {
+  --route-color: light-dark(#345f7e, #93bad9);
+}
+
+/* Scope the accent to the route badge, leaving other composer controls in the selected palette. */
+.model-select-route[data-route="SA"] {
+  --accent: var(--route-color);
+}
+
+.config-route-option:hover {
+  border-color: var(--config-line-strong);
+}
+
+.config-route-option:has(:checked) {
+  background: color-mix(in srgb, var(--route-color) 5%, var(--config-surface));
+  border-color: color-mix(in srgb, var(--route-color) 65%, var(--config-line));
+}
+
+.config-route-option:has(:disabled) {
+  cursor: default;
+}
+
+.config-route-option:has(:focus-visible) {
+  outline: 2px solid var(--route-color);
+  outline-offset: 2px;
+}
+
+.config-route-option .config-route-name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  color: var(--route-color);
+}
+
+.config-route-name svg {
+  width: 19px;
+  height: 19px;
+}
+
+.config-route-name input[type="radio"] {
+  width: 15px;
+  min-height: 0;
+  height: 15px;
+  margin: 0 0 0 auto;
+  padding: 0;
+  accent-color: var(--route-color);
+  cursor: inherit;
+}
+
+.config-route-option strong {
+  font-size: var(--font-size-md);
+  font-weight: 500;
+  color: var(--text);
+}
+
+.config-route-option .config-route-description {
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  color: var(--config-muted);
+}
+
+@container model-editor (max-width: 520px) {
+  .config-route-choices,
+  .config-execution-route {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

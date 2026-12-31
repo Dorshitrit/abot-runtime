@@ -114,7 +114,7 @@ function renderRunResults(run) {
       return `<article class="automation-report-result"><header class="automation-result-heading"><h5 dir="auto">${escapeHtml(entry.title || "Final step")}</h5>
         <span class="automation-result-status" data-outcome="${escapeHtml(entry.stepStatus)}">${escapeHtml(outcomeLabel(entry.stepStatus))}</span></header>
         ${hasSavedOutput ? renderAutomationSavedOutput(entry.output, { disclosureId: `run-result-${entry.nodeId}` }) : `<p class="automation-output-notice">${unavailable}</p>`}
-        <footer class="automation-result-footer"><button type="button" data-automation-node="${escapeHtml(entry.nodeId)}">Inspect step</button>
+        <footer class="automation-result-footer"><button type="button" class="workspace-action" data-automation-node="${escapeHtml(entry.nodeId)}">Inspect step</button>
           ${entry.errorCode ? `<span class="automation-report-warning">${escapeHtml(automationFailurePresentation(entry.errorCode, run).title)}</span>` : ""}</footer></article>`;
     }).join("") : `<p class="automation-output-notice">${fallback}</p>`}
     ${summary?.omitted > 0 ? `<p class="automation-output-notice">${escapeHtml(summary.omitted)} further final-step result${summary.omitted === 1 ? " is" : "s are"} not shown here. Select a step to inspect its result.</p>` : ""}
@@ -136,27 +136,32 @@ function executionDetails(report, run, results, inputs) {
     ${diagnostics(report, run)}</details>`;
 }
 
-export function renderAutomationReport(run) {
+function missingReportMessage(run) {
+  if (run.reportState === "expired") return "The saved report has expired.";
+  if (["pending", "running", "stopping"].includes(run.status)) return "The report will appear when this run finishes.";
+  return "The saved report is unavailable.";
+}
+
+function renderMissingReport(run, steps) {
+  const failureCode = automationRunFailureCause(run)?.error;
+  return `<section class="automation-run-report" aria-label="Run report">${renderAutomationRunFailure(run)}<p>${missingReportMessage(run)}</p>
+      ${failureCode ? `<details class="automation-run-diagnostics" data-disclosure-id="run-diagnostics"><summary>Diagnostics</summary><code>${escapeHtml(failureCode)}</code></details>` : ""}</section>${steps}`;
+}
+
+export function renderAutomationReport(run, steps = "") {
   const report = run.report;
-  if (!report) {
-    const message = run.reportState === "expired" ? "The saved report has expired." :
-      ["pending", "running", "stopping"].includes(run.status)
-        ? "The report will appear when this run finishes." : "The saved report is unavailable.";
-    const failureCode = automationRunFailureCause(run)?.error;
-    return `<section class="automation-run-report" aria-label="Run report"><h4>Run report</h4>${renderAutomationRunFailure(run)}<p>${message}</p>
-      ${failureCode ? `<details class="automation-run-diagnostics" data-disclosure-id="run-diagnostics"><summary>Diagnostics</summary><code>${escapeHtml(failureCode)}</code></details>` : ""}</section>`;
-  }
+  if (!report) return renderMissingReport(run, steps);
   const results = Array.isArray(report.nodeResults) ? report.nodeResults : [];
   const inputs = Array.isArray(report.inputVersions) ? report.inputVersions : [];
   const outcome = report.outcome || run.status;
   return `<section class="automation-run-report" aria-label="Saved run report">
-    <div class="automation-report-heading"><div class="automation-report-title"><div class="automation-report-title-line"><h4>Run report</h4><span class="automation-report-status" data-outcome="${escapeHtml(outcome)}">Execution · ${escapeHtml(outcomeLabel(outcome))}</span></div>
-      ${run.definition?.objective ? `<p dir="auto" class="automation-report-goal">${escapeHtml(run.definition.objective)}</p>` : ""}</div></div>
+    <span class="automation-report-status" data-outcome="${escapeHtml(outcome)}">Execution · ${escapeHtml(outcomeLabel(outcome))}</span>
+    ${run.definition?.objective ? `<p dir="auto" class="automation-report-goal">${escapeHtml(run.definition.objective)}</p>` : ""}
     ${renderAutomationRunFailure(run)}
     ${renderRunResults(run)}
     ${renderReportEffects(report, run)}
-    ${executionDetails(report, run, results, inputs)}
-  </section>`;
+  </section>${steps}
+    ${executionDetails(report, run, results, inputs)}`;
 }
 
 function renderInputs(inputs) {

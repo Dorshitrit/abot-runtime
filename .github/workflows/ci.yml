@@ -196,7 +196,7 @@ jobs:
           github.event.repository.private == true && 'package-validation') ||
         (github.event.repository.private == true && vars.CI_MANUAL_PR == 'true' &&
           'ci-awaiting-request' || 'ci-not-requested') }}
-    if: always()
+    if: ${{ !cancelled() }}
     needs: [checks, tests, macos-companion]
     runs-on: ubuntu-latest
     env:

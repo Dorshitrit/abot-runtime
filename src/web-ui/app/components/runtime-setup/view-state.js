@@ -3,7 +3,7 @@ export function createSetupViewState(container) {
   let focusIsOutside = false;
   let scrollTop = 0;
   const scroller = () =>
-    container.closest?.(".home-workspace-panel") || container;
+    container.closest?.(".home-workspace-content") || container;
 
   function capture() {
     scrollTop = scroller().scrollTop;

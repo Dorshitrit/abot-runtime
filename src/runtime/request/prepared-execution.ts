@@ -33,7 +33,7 @@ import type { resolveRequestDependencies } from "./dependencies.js";
 import type { RequestToolResources } from "../capabilities/request-tool-resources.js";
 import type { RequestLifecycle } from "../orchestration/lifecycle/request-lifecycle.js";
 import type { RequestSteeringInbox } from "./request-steering.js";
-import type { RequestTemporalContext } from "../context/request-temporal-context.js";
+import { projectRequestClock, type RequestTemporalContext } from "../context/request-temporal-context.js";
 import { resolveSessionWorkingDirectory } from "../projects/session-paths.js";
 import { captureTurnStartCheckpoint } from "../project-checkpoints/turn-start.js";
 import { bindProjectFileMutationBackup } from "../project-checkpoints/request-mutation-backup.js";
@@ -361,7 +361,11 @@ export async function prepareRequestExecution(params: RequestPreparationInput) {
   lifecycle.signal.throwIfAborted();
   resources.assertRestoredStateClaimed();
   const request = createRequestExecutionScope({
-    seed: documents?.context ? { ...seed, attachmentContext: documents.context } : seed,
+    seed: {
+      ...seed,
+      temporalContext: projectRequestClock(seed.temporalContext ?? params.temporalContext, extension?.timeZone, resources.state),
+      ...(documents?.context && { attachmentContext: documents.context }),
+    },
     responseGuidance: replyReferences?.guidance,
     ...(options.informationBasket ? { informationBasket: options.informationBasket } : {}),
     ...(options.knowledgeSkillStore ? { knowledgeSkillStore: options.knowledgeSkillStore } : {}),

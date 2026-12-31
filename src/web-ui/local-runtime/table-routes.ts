@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { AGENT_NOTES_DETAILS_LIMIT, AGENT_NOTES_LIMIT, createAgentDatabase, TableError } from "../../agent-database/index.js";
+import { fields } from "../../agent-database/validation.js";
 import { withFileLock } from "../../runtime/adapters/long-term-memory/file-lock.js";
 import { acceptConfigMutationRequest } from "./config-mutation-request.js";
 import { readBody, readJsonBody, sendJson } from "./http.js";
@@ -52,7 +53,10 @@ export class WebTableRoutes {
     database: ReturnType<typeof createAgentDatabase>;
   }>();
 
-  constructor(private readonly directory: (environmentId: string) => string | undefined) {}
+  constructor(
+    private readonly directory: (environmentId: string) => string | undefined,
+    private readonly supervisors: (environmentId: string) => { id: string; label: string }[],
+  ) {}
 
   async handle(request: IncomingMessage, response: ServerResponse, pathname: string): Promise<boolean> {
     if (pathname !== queryPath && pathname !== changePath && pathname !== accessPath) return false;
@@ -75,12 +79,19 @@ export class WebTableRoutes {
         sendJson(response, 404, { error: "tables_environment_not_found", message: "Environment not found." });
         return true;
       }
-      const result = await dispatch(database, pathname, body);
+      const optionsRequested = pathname === queryPath && body.kind === "personalization-options";
+      const result = optionsRequested ? this.optionsFor(environmentId, body) : await dispatch(database, pathname, body);
       sendJson(response, 200, { ...result });
     } catch (error) {
       sendTableError(response, error);
     }
     return true;
+  }
+
+  private optionsFor(environmentId: string, input: unknown) {
+    fields(input, ["kind"]);
+    const serverTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return { serverTimeZone, supervisors: this.supervisors(environmentId) };
   }
 
   private storeFor(environmentId: string) {

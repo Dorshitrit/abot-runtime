@@ -385,6 +385,7 @@ export declare function createRuntimeWebClient(options: {
   }>;
   loadLongTermMemoryStatus(
     environmentId?: string,
+    options?: { includeUsage?: boolean },
   ): Promise<Record<string, unknown>>;
   discoverLongTermMemoryModels(options: {
     environmentId?: string;

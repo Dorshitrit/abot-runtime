@@ -83,7 +83,8 @@ export function createTableOperations(database: AgentTableAccess, budget: Execut
       const target = insertInto && names.includes(insertInto) ? await insertStructure(insertInto) : undefined;
       return {
         insertSchema: target?.schema,
-        names, notes: agentNotes.notes, revision: agentNotes.revision, hasDetails: agentNotes.hasDetails,
+        names, notes: agentNotes.notes, preferences: agentNotes.preferences,
+        revision: agentNotes.revision, hasDetails: agentNotes.hasDetails,
         onDelivery: (included: boolean) => refs.observeNotes(included ? agentNotes : undefined),
         onCatalogDelivery: (included: boolean) => target ? target.onDelivery(included) : refs.observeInsertTarget(undefined),
         onResultsDelivered: refs.confirmDetailPages,

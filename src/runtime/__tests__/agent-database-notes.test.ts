@@ -160,6 +160,7 @@ test("damaged notes cannot be projected or overwritten by an unrelated edit", as
   for (const patch of [
     { notes: "a".repeat(801) }, { details: "a".repeat(8001) }, { details: null },
     { revision: 0 }, { updatedBy: "other" }, { columns: [] },
+    { preferences: { timeZone: "Mars/Olympus" } }, { preferences: { extra: true } }, { sharedWith: [" "] },
   ]) {
     const invalid = JSON.stringify({ ...snapshot, agentNotes: { ...snapshot.agentNotes, ...patch } });
     await writeFile(file, invalid);
@@ -167,4 +168,90 @@ test("damaged notes cannot be projected or overwritten by an unrelated edit", as
     await expect(user.change({ kind: "create", requestId: "other" })).rejects.toMatchObject({ code: "storage_invalid" });
     expect(await readFile(file, "utf8")).toEqual(invalid);
   }
+});
+
+test("preferences belong to the user, survive agent edits and share the same revision and retry receipt", async () => {
+  const { user, agent, options, file } = await setup();
+  const preferences = { firstName: "דור", timeZone: "Asia/Jerusalem", preferredLanguage: "he", responseStyle: "concise" };
+  const sharedWith = ["local:gemma.4"];
+  const command = { ...edit("intro", 0, "summary"), details: "private detail", preferences, sharedWith };
+  const expected = { changed: 1, revision: 1, tableId: "agent-notes" };
+  expect(await user.change(command)).toEqual(expected);
+  const reopened = createAgentDatabase(options);
+  expect(await reopened.change(command)).toEqual(expected);
+  expect(await reopened.query(query)).toMatchObject({ preferences, sharedWith, revision: 1 });
+  expect(await reopened.query({ kind: "preferences" })).toStrictEqual({
+    preferences: { firstName: "דור", timeZone: "Asia/Jerusalem", preferredLanguage: "he" },
+  });
+  expect(await createAgentDatabase({ ...options, environmentId: "two" }).query({ kind: "preferences" }))
+    .toStrictEqual({ preferences: {} });
+  await user.changeAccess({ enabled: true, expectedRevision: 0 });
+  for (const patch of [{ preferences: {} }, { sharedWith: [] }]) {
+    await expect(agent.change({ ...edit("forbidden", 1, "new summary"), ...patch }))
+      .rejects.toMatchObject({ code: "unknown_field" });
+  }
+  await expect(agent.query({ kind: "preferences" })).rejects.toMatchObject({ code: "invalid_query" });
+  const page = await agent.query(query);
+  expect(page).not.toHaveProperty("preferences");
+  expect(page).not.toHaveProperty("sharedWith");
+  const context = (await agent.context(50)).agentNotes;
+  expect(context).toStrictEqual({ notes: "summary", hasDetails: true, revision: 1, preferences });
+  context.preferences!.firstName = "changed";
+  expect((await agent.context(50)).agentNotes.preferences).toEqual(preferences);
+  expect(await agent.change(edit("agent", 1, "adjusted"))).toMatchObject({ revision: 2 });
+  expect(await user.query(query)).toMatchObject({ preferences, sharedWith, notes: "adjusted", details: "private detail" });
+  const reset = { kind: "notes", requestId: "reset", expectedRevision: 1, preferences: {}, sharedWith: [] };
+  await expect(user.change(reset)).rejects.toMatchObject({ code: "revision_conflict" });
+  await user.change({ ...reset, expectedRevision: 2 });
+  expect(await user.query(query)).toMatchObject({ revision: 3, notes: "adjusted", details: "private detail" });
+  expect(await readFile(file, "utf8")).not.toMatch(/דור|Jerusalem|local:gemma/);
+});
+
+test("only the selected supervisor can read a shared summary and preferences, never details or grant metadata", async () => {
+  const { user, agent } = await setup();
+  const sa = { policy: "supervisor-worker-v1", profileId: "my-model" } as const;
+  const ea = { policy: "execution-agent-v1" } as const;
+  const preferences = { preferredLanguage: "fr" };
+  await user.change({ kind: "notes", requestId: "new", expectedRevision: 0, preferences, details: "not shared" });
+  await expect(agent.personalization(ea)).rejects.toMatchObject(revoked);
+  await user.changeAccess({ enabled: true, expectedRevision: 0 });
+  expect(await agent.personalization(ea)).toStrictEqual({ preferences, notes: "" });
+  expect(await agent.personalization(sa)).toBeUndefined();
+  await user.change({ ...edit("share", 1, "summary"), sharedWith: [sa.profileId] });
+  expect(await agent.personalization(sa)).toStrictEqual({ preferences, notes: "summary" });
+  expect(await agent.personalization({ ...sa, profileId: "MY-MODEL" })).toBeUndefined();
+  await user.change({ kind: "notes", requestId: "unshare", expectedRevision: 2, sharedWith: [] });
+  expect(await agent.personalization(sa)).toBeUndefined();
+  expect(await agent.personalization(ea)).toStrictEqual({ preferences, notes: "summary" });
+  await user.changeAccess({ enabled: false, expectedRevision: 1 });
+  await expect(agent.personalization(sa)).rejects.toMatchObject(revoked);
+});
+
+test("unsupported preferences, extra fields and malformed grants cannot partially replace the note", async () => {
+  const { user, file } = await setup();
+  await user.change(edit("start", 0, "before"));
+  const before = await readFile(file);
+  const badPreferences = [{ timeZone: "Mars/Base" }, { timeZone: "+01:00" }, { preferredLanguage: "english" },
+    { responseStyle: "whatever" }, { firstName: "a".repeat(56) }, { firstName: "A\nB" }, { extra: "x" }];
+  for (const patch of [...badPreferences.map(preferences => ({ preferences })), { sharedWith: ["dup", "dup"] },
+    { sharedWith: [null] }, { sharedWith: "model" }]) {
+    await expect(user.change({ ...edit("bad", 1, "invalid"), ...patch })).rejects.toMatchObject({ status: 400 });
+  }
+  expect(await readFile(file)).toEqual(before);
+});
+
+test("rendering the Home greeting never rewrites the snapshot even when table trash expires", async () => {
+  const { options, file } = await setup();
+  let clock = Date.now();
+  const store = createTableService(createFileStore(options), () => clock);
+  const { tableId } = await store.change({
+    kind: "create", requestId: "seed", name: "Work", columns: [{ name: "Task", type: "text" }],
+  });
+  await store.change({ kind: "deleteTable", requestId: "remove", tableId, expectedRevision: 1 });
+  const before = await readFile(file);
+  clock += 40 * 86_400_000;
+  expect(await store.query({ kind: "preferences" })).toEqual({ preferences: {} });
+  expect(await readFile(file)).toEqual(before);
+  expect(await store.query({ kind: "trash" })).toEqual({ items: [] });
+  expect(await readFile(file)).not.toEqual(before);
 });

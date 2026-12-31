@@ -1,6 +1,10 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
+import type { LocalRuntimeApplication } from "../local-application.js";
+import type { LocalRuntimeIdleScope } from "../local-host/contracts.js";
+import { LocalRuntimeOwnerActivity } from "../local-host/owner-activity.js";
+import { applyRuntimeConfiguration } from "../../web-ui/local-runtime/configuration-activation.js";
 import { setRuntimePluginEnabled } from "../../web-ui/plugin-management-service.js";
 import { withConfigurationActivationSource } from "../../web-ui/local-runtime/configuration-activation-source.js";
 import {
@@ -199,3 +203,70 @@ test("does not stage a different repository or folder from the installed receipt
   });
   expect(await receipt()).toBe(original);
 });
+
+test.each(["initial", "gateway", "promoted", "stalled"] as const)(
+  "a plugin replacement observes a %s poll without closing a busy owner",
+  async (phase) => {
+    const { f, options, receipt, original, review } = await installed();
+    const input = await review();
+    const activity = new LocalRuntimeOwnerActivity();
+    let release!: () => void;
+    const observed = new Promise<void>((resolve) => { release = resolve; });
+    let finish!: () => void;
+    const cleanup = new Promise<void>((resolve) => { finish = resolve; });
+    const poll = () => activity.runPoll(async (beginWork) => {
+      await observed;
+      if (phase === "promoted") beginWork();
+      if (phase === "promoted" || phase === "stalled") await cleanup;
+    });
+    let scan: Promise<void> | undefined;
+    const stopIfIdle = vi.fn(async () => activity.isIdle());
+    const current = {
+      start: async () => {},
+      getOwnership: () => "owner",
+      isOwnerIdle(scope?: LocalRuntimeIdleScope) {
+        const idle = activity.isIdle(scope);
+        if (!idle) release();
+        return idle;
+      },
+      stopIfIdle,
+    } as unknown as LocalRuntimeApplication;
+    const fresh = { start: vi.fn(async () => {}) } as unknown as LocalRuntimeApplication;
+    const gateway = vi.fn(async () => ({ status: "ready" as const }));
+    options.applyConfiguration.mockImplementation((revision, change) =>
+      withConfigurationActivationSource(f.configPath, async (preparation) => {
+        if (phase === "initial") scan = poll();
+        return applyRuntimeConfiguration({
+          ...preparation,
+          environments: new Map([["dev", current]]),
+          defaultEnvironmentId: "dev",
+          createEnvironment: () => fresh,
+          recreateEnvironment: () => current,
+          checkGateway: async () => {
+            if (phase !== "initial") scan = poll();
+            return { status: "ready" };
+          },
+          activateGateway: gateway,
+        });
+      }, revision, f.rootDir, change),
+    );
+    const result = applyPluginUpdate(options, input);
+    try {
+      if (phase === "promoted" || phase === "stalled") {
+        await expect(result).rejects.toMatchObject({ code: "plugin_update_deferred" });
+        expect(stopIfIdle).not.toHaveBeenCalled();
+        expect(gateway).not.toHaveBeenCalled();
+        expect(await receipt()).toBe(original);
+      } else {
+        await expect(result).resolves.toMatchObject({ activation: { status: "ready" } });
+        expect(stopIfIdle).toHaveBeenCalledOnce();
+        expect(gateway).toHaveBeenCalledOnce();
+        expect(JSON.parse(await receipt()).source.ref).toBe(target.ref);
+      }
+    } finally {
+      release();
+      finish();
+      await scan;
+    }
+  },
+);

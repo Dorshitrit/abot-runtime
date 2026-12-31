@@ -166,6 +166,13 @@ export function createRequestWorkerCapabilityProvider(
     ...provider,
     ...candidates,
     getAvailableTools,
+    ...(extension?.answerReference ? {
+      getAnswerReference: async () => {
+        const definition = getRequestToolRegistry().getDefinition(extension.module.definition.name);
+        if (!definition || !hasRequestGrant(definition)) return;
+        return extension.answerReference?.();
+      },
+    } : {}),
     ...(controlsOwner ? {
       getControlsReference: async (capabilityId: string, selection: Readonly<Record<string, unknown>>) => {
         const { module, controlsReference } = controlsOwner;

@@ -9,6 +9,7 @@ import type { ModelStep } from "../../shared/model-steps.js";
 
 export type ResolvedModelStepTimeout = Readonly<{
   timeoutMs: number;
+  reasoningLimitMs?: number;
   source: "runner" | "model_calibration";
   selectedProfileId?: string;
   calibrationSlotId?: string;
@@ -26,6 +27,7 @@ export function resolveModelStepTimeout(params: {
   modelStep: ModelStep;
   fallbackTimeoutMs: number;
   providerTimeoutsMs?: Readonly<Record<string, number>>;
+  reasoningTimeoutsMs?: Readonly<Record<string, number>>;
   modelPreference?: ModelPreference;
   modelPolicy?: ModelGatewayPolicyConfig;
 }): ResolvedModelStepTimeout {
@@ -59,8 +61,11 @@ export function resolveModelStepTimeout(params: {
   const writer = writerId ? params.modelPolicy?.profiles?.[writerId] : selected?.profile;
   const providerId = writer?.provider?.trim();
   const provider = providerId && params.modelPolicy?.providers?.[providerId]?.type;
+  const timeoutMs = runnerTimeoutForProvider(params.fallbackTimeoutMs, params.providerTimeoutsMs, provider);
+  const reasoningLimitMs = runnerTimeoutForProvider(timeoutMs, params.reasoningTimeoutsMs, provider);
   return {
-    timeoutMs: runnerTimeoutForProvider(params.fallbackTimeoutMs, params.providerTimeoutsMs, provider),
+    timeoutMs,
+    ...(reasoningLimitMs > timeoutMs ? { reasoningLimitMs } : {}),
     source: "runner",
     ...(selectedProfileId ? { selectedProfileId } : {}),
   };

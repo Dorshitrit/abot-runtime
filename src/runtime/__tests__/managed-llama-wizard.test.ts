@@ -28,16 +28,35 @@ test("Models wizard starts explicitly and saves a managed provider without a bro
   const managedLlamaClient = client();
   const h = createModelWizardHarness({ managedLlamaClient });
   await h.wizard.open(); h.choose("new:llamacpp"); h.click("next");
+  h.chooseRoute("execution-agent-v1");
   expect(managedLlamaClient.getManagedLlamaStatus).not.toHaveBeenCalled();
   await startAndUse(h.dialog);
   expect(managedLlamaClient.managedLlamaAction).toHaveBeenCalledExactlyOnceWith("start", settings, "");
   h.click("next"); h.click("finish"); await h.settled();
   expect(h.requests).toHaveLength(1);
-  expect(h.requests[0]).toMatchObject({ managedLlama: true, model: settings.alias, newProvider: { type: "llamacpp" } });
+  expect(h.requests[0]).toMatchObject({ managedLlama: true, executionPolicy: "execution-agent-v1", model: settings.alias, newProvider: { type: "llamacpp" } });
   expect(h.requests[0]).not.toHaveProperty("apiKey");
   const resolved = createManagedLlamaHandoff("models", () => connection)(h.requests[0]);
   expect(resolved).toMatchObject({ apiKey: connection.apiKey, newProvider: { useApiKey: true } });
   expect(h.dialog.innerHTML).not.toContain(connection.apiKey);
+});
+
+test("switching away from a managed engine replaces its context with the new provider suggestion", async () => {
+  const h = createModelWizardHarness({ managedLlamaClient: client() });
+  await h.wizard.open();
+  h.choose("new:llamacpp");
+  h.click("next");
+  h.chooseRoute("execution-agent-v1");
+  h.input("context-window", "16384");
+  await startAndUse(h.dialog);
+  expect(h.field("context-window")?.value).toBe("4096");
+  h.click("back");
+  h.choose("existing:cloud");
+  h.click("next");
+  expect(h.field("context-window")?.value).toBe("256000");
+  h.input("model-id", "gpt-4o");
+  expect(h.field("context-window")?.value).toBe("128000");
+  h.wizard.dispose();
 });
 
 test("onboarding uses the same explicit engine flow and preserves managed save intent", async () => {
@@ -58,11 +77,12 @@ test("onboarding uses the same explicit engine flow and preserves managed save i
   guide.bind(); guide.render({ status: "setup_required", showGuide: true }); await settle();
   container.querySelector('[data-runtime-setup-field="provider"][value="llamacpp"]')!.dispatch("change");
   container.querySelector("form")!.dispatch("submit");
+  container.querySelector('[data-runtime-setup-field="execution-policy"][value="execution-agent-v1"]')!.dispatch("change");
   await startAndUse(container);
   container.querySelector("form")!.dispatch("submit"); await settle();
   expect(saveSetup).toHaveBeenCalledOnce();
   const input = saveSetup.mock.calls[0][0] as Record<string, unknown>;
-  expect(input).toMatchObject({ managedLlama: true, provider: "llamacpp", model: settings.alias });
+  expect(input).toMatchObject({ managedLlama: true, executionPolicy: "execution-agent-v1", provider: "llamacpp", model: settings.alias });
   expect(input).not.toHaveProperty("apiKey");
   expect(createManagedLlamaHandoff("runtime", () => connection)(input)).toMatchObject(connection);
   expect(container.innerHTML).not.toContain(connection.apiKey);

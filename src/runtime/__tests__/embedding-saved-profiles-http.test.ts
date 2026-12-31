@@ -3,6 +3,8 @@ import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createBuiltInModelProviderAdapterRegistry } from "../../model-gateway/providers/registry.js";
 import { createLocalLongTermMemoryOnboardingService } from "../adapters/long-term-memory/onboarding-service.js";
+import { EmbeddingProfileUsage } from "../../web-ui/local-runtime/embedding-profile-usage.js";
+import type { RuntimeEnvironmentRegistry } from "../../web-ui/local-runtime/environment-registry.js";
 import { LongTermMemoryOnboardingRoutes } from "../../web-ui/local-runtime/memory-onboarding-routes.js";
 import { readBody, readJsonBody } from "../../web-ui/local-runtime/http.js";
 import { createModelSetupFixture, type ModelSetupFixture } from "./support/model-setup-fixture.js";
@@ -12,6 +14,25 @@ import { createLongTermMemoryRequests } from "../../web-ui/app/services/runtime-
 let fixture: ModelSetupFixture;
 let server: Server;
 let baseUrl: string;
+let usage: EmbeddingProfileUsage;
+let resourcesProfile: string | null;
+let unavailable: boolean;
+
+function owner(id: string, enabled: boolean) {
+  return {
+    id,
+    memory: { enabled, embeddingProfileId: "existing", emitClientEvents: false },
+    resources: { list: async () => {
+      if (unavailable) throw new Error("private source failure");
+      return {
+        settings: { enabled: false, embeddingProfileId: id === "other" ? resourcesProfile : null },
+        embeddingProfiles: [{ id: id === "dev" ? "existing" : "other-catalog" }],
+        sources: [{ path: "private source" }],
+      };
+    } },
+  };
+}
+
 const providerFetch = vi.fn<typeof fetch>();
 
 beforeEach(async () => {
@@ -30,14 +51,21 @@ beforeEach(async () => {
     providerAdapters: createBuiltInModelProviderAdapterRegistry({ ollamaUrl: "http://127.0.0.1:11434" }),
     fetchImpl: providerFetch,
   });
-  const routes = new LongTermMemoryOnboardingRoutes(service);
+  resourcesProfile = null;
+  unavailable = false;
+  usage = new EmbeddingProfileUsage({
+    embeddingProfileOwners: () => ({
+      owners: [owner("dev", false), owner("other", true)], complete: true,
+    }) as unknown as ReturnType<RuntimeEnvironmentRegistry["embeddingProfileOwners"]>,
+  }, service);
+  const routes = new LongTermMemoryOnboardingRoutes(service, usage);
   server = createServer((request, response) => {
     void (async () => {
       const url = new URL(request.url!, baseUrl);
       const handled = await routes.handle({
         method: request.method!,
         route: url.pathname.slice("/web-api/".length),
-        url,
+        url, environmentId: "dev",
         body: request.method === "GET" ? null : readJsonBody(await readBody(request)),
         request, response,
       });
@@ -61,7 +89,64 @@ async function post(path: string, input: unknown, headers = {}) {
   return { response, payload: await response.json() as Record<string, any> };
 }
 
+async function removeProfile(profileId: string | null) {
+  const response = await fetch(`${baseUrl}/web-api/runtime/memory/profiles`, {
+    method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ profileId }),
+  });
+  return { response, payload: await response.json() as Record<string, unknown> };
+}
+
 describe("saved embedding profile HTTP contract", () => {
+  test("projects running Memory separately and protects a Resources-only binding in another environment", async () => {
+    const saved = await post("profiles", { providerId: "cpp", model: "text", label: "Local index" });
+    resourcesProfile = saved.payload.profileId;
+    const before = await fixture.readConfig();
+    const response = await fetch(`${baseUrl}/web-api/runtime/memory?usage=1`);
+    const payload = await response.json();
+    expect(payload).toMatchObject({
+      status: { enabled: true },
+      usage: {
+        active: { enabled: false, profileId: "existing" },
+        resourcesVerified: true,
+        resourceProfileIds: [resourcesProfile],
+        availableProfileIds: ["existing"],
+      },
+    });
+    expect(JSON.stringify(payload)).not.toContain("private source");
+    const rejected = await removeProfile(resourcesProfile);
+    expect(rejected.response.status).toBe(409);
+    expect(rejected.payload.message).toContain("Resources");
+    expect(await fixture.readConfig()).toEqual(before);
+    expect(providerFetch).not.toHaveBeenCalled();
+  });
+
+  test("failed usage lookup blocks only destructive removal", async () => {
+    unavailable = true;
+    const saved = await post("profiles", { providerId: "cpp", model: "text", label: "Local index" });
+    expect(saved.response.status).toBe(200);
+    const payload = await (await fetch(`${baseUrl}/web-api/runtime/memory?usage=1`)).json();
+    expect(payload).toMatchObject({ status: { enabled: true }, usage: { resourcesVerified: false } });
+    expect(payload).not.toHaveProperty("usage.availableProfileIds");
+    expect(JSON.stringify(payload)).not.toContain("private source");
+    const rejected = await removeProfile(saved.payload.profileId);
+    expect(rejected.response.status).toBe(409);
+  });
+
+  test("serializes concurrent Resources selection with removal and rejects stale selections", async () => {
+    const saved = await post("profiles", { providerId: "cpp", model: "text", label: "Local index" });
+    const id = saved.payload.profileId;
+    const choose = () => usage.updateResources(id, async () => { resourcesProfile = id; });
+    const remove = () => usage.removeProfile(id, new AbortController().signal);
+    const assign = choose();
+    await expect(remove()).rejects.toMatchObject({ statusCode: 409 });
+    await assign;
+    await usage.updateResources(null, async () => { resourcesProfile = null; });
+    const deleted = remove();
+    await expect(choose()).rejects.toMatchObject({ code: "basket_embedding_profile_unavailable" });
+    expect((await deleted).removed).toBe(true);
+    expect(resourcesProfile).toBeNull();
+  });
+
   test("browser client saves through canonical linked config and reads it after service recreation", async () => {
     const before = await fixture.readConfig();
     const client = createLongTermMemoryRequests({

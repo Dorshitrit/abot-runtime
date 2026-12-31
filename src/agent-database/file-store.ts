@@ -87,7 +87,7 @@ export function createContextReader(options: FileStoreOptions, checkAccess: () =
       const names = snapshot.tables.filter(table => !table.deletedAt).slice(0, limit).map(table => table.name);
       cache = { version, names, agentNotes: notesContext(snapshot) };
     }
-    return { names: [...cache.names], agentNotes: { ...cache.agentNotes } };
+    return { names: [...cache.names], agentNotes: structuredClone(cache.agentNotes) };
   });
 }
 

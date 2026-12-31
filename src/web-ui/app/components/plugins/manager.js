@@ -1,3 +1,4 @@
+import { mountPluginSandboxTrigger } from "../config-workspace/plugin-sandbox-dialog.js";
 import { createPluginConfigurationEditor } from "./configuration-editor.js";
 import { createPluginUpdates } from "./updates.js";
 import { createPluginRemoval } from "./removal.js";
@@ -88,6 +89,7 @@ export function createPluginManager({
       state.message = "";
       removal.state.message = "";
       removal.state.error = "";
+      viewState.selectPlugin(installation.state.installedPluginId);
       activateTab("installed", true);
     },
     render,
@@ -144,7 +146,7 @@ export function createPluginManager({
     state.activeTab = name;
     render();
     if (focus)
-      state.root?.querySelector(`[data-plugin-tab="${name}"]`)?.focus();
+      state.root?.querySelector(`[data-view-control="plugin-${name}"]`)?.focus();
     onNavigationChange();
   }
 
@@ -174,11 +176,13 @@ export function createPluginManager({
           (installation.state.installedPluginId
             ? installation.state.error
             : ""),
-        openPluginIds: viewState.openPluginIds,
+        ...viewState.selection(state.snapshot?.plugins),
       }),
       installation.state,
       state.activeTab,
+      state.snapshot?.plugins?.length,
     );
+    mountPluginSandboxTrigger(state.root);
     for (const button of state.root.querySelectorAll("[data-plugin-configure]"))
       button.addEventListener(
         "click",

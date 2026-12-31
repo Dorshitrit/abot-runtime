@@ -128,9 +128,51 @@ test("native SYSTEM can be prepared before companion pairing with the current Ru
   expect(h.root.querySelector('[data-native-mac-permission-request="accessibility"]')).not.toBeNull();
   h.dependencies.requestPermissions.mockResolvedValueOnce(nativeReceipt);
   expect(await h.manager.requestNativePermission("accessibility")).toBe(true);
+  const feedback = h.root.querySelector('[data-permission-route="native-mac"]')!.querySelector('[role="status"]');
+  expect(feedback?.textContent).toContain("Accessibility is still required");
+  expect(feedback?.textContent).toContain("Terminal");
   expect(h.dependencies.requestPermissions).toHaveBeenLastCalledWith({
     scope: "native_runtime", environmentId: "prod", ownerId: "runtime-a", action: "request", permission: "accessibility",
   });
+});
+
+test.each([
+  ["screen_recording", "Screen Recording"],
+  ["accessibility", "Accessibility"],
+])("one Mac permission panel stays visible and explains a pending companion request for %s", async (permission, label) => {
+  const h = harness({ ...snapshot, nativePermissions: nativeMetadata });
+  await h.activate();
+  const tab = (id: string) => h.root.querySelector(`[data-view-control="mac-permissions-${id}"]`)!;
+  const panel = (id: string) => h.root.querySelector(`[id="mac-permissions-${id}-panel"]`)!;
+  expect(panel("runtime").hidden).toBe(false);
+  expect(panel("companion").hidden).toBe(true);
+  tab("companion").dispatch("click");
+  expect(panel("runtime").hidden).toBe(true);
+  expect(panel("companion").hidden).toBe(false);
+  expect(h.dependencies.requestPermissions).not.toHaveBeenCalled();
+  h.root.querySelector("[data-mac-permissions-check]")!.dispatch("click");
+  await vi.waitFor(() => expect(h.manager.state.busy).toBe(false));
+  expect(tab("companion").getAttribute("aria-selected")).toBe("true");
+  h.root.querySelector(`[data-mac-permission-request="${permission}"]`)!.dispatch("click");
+  await vi.waitFor(() => expect(h.manager.state.busy).toBe(false));
+  expect(h.dependencies.requestPermissions).toHaveBeenLastCalledWith({
+    hostId: "mac-a", connectionId: "socket-a", action: "request", permission,
+  });
+  expect(panel("companion").hidden).toBe(false);
+  expect(panel("companion").querySelector('[role="status"]')?.textContent).toContain(label + " is still required");
+  expect(panel("companion").textContent).toContain(receipt.executablePath);
+  expect(panel("runtime").querySelector('[role="status"]')).toBeNull();
+  await h.manager.load(true);
+  expect(panel("companion").hidden).toBe(false);
+  h.dependencies.requestPermissions.mockResolvedValueOnce({
+    ...receipt, permissions: { screenRecording: "granted", accessibility: "granted" },
+  });
+  await h.manager.checkPermissions();
+  expect(panel("companion").querySelector('[role="status"]')).toBeNull();
+  expect(panel("companion").querySelectorAll('[data-granted="true"]')).toHaveLength(2);
+  tab("runtime").dispatch("click");
+  expect(panel("companion").hidden).toBe(true);
+  expect(panel("runtime").querySelectorAll('[data-granted="true"]')).toHaveLength(0);
 });
 
 test("native errors and checks cannot reuse or erase companion grants", async () => {

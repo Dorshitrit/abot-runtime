@@ -11,6 +11,7 @@ import type {
   UpdateSchedulerJobInput,
 } from "../../scheduler/contracts.js";
 import { resolveModelSelection } from "../../model/model-selection.js";
+import { requestTimeZone } from "../../context/request-temporal-context.js";
 import { requireCreateCalendarTimeZone } from "./create-time-zone.js";
 import { requireAvailableScheduleModel, scheduleReasoningPatch } from "./model-validation.js";
 import { createSchedulerJobPage } from "./job-list-page.js";
@@ -132,7 +133,7 @@ export function createSchedulingToolModule(
         ...readCreatedModelReasoningControls(params, selection.execution.primaryProfileId),
         timeZone: params.timeZone
           ? requireText(params.timeZone, "time_zone")
-          : Intl.DateTimeFormat().resolvedOptions().timeZone,
+          : requestTimeZone(context?.requestState) ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
         schedule: scheduleInput(params),
       });
       return scheduleMutationReceipt(created, config);

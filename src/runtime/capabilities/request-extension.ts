@@ -9,6 +9,7 @@ import type { ToolAvailabilitySource, ToolContextReference } from "./tool-availa
 export type RequestToolExtension = Readonly<{
   module: ToolModuleDeclaration;
   automatic?: true;
+  answerReference?: ToolAvailabilitySource["getAnswerReference"];
   controlsReference?: ToolAvailabilitySource["getControlsReference"];
   reference?(selected?: readonly string[]): Promise<ToolContextReference | undefined>;
 }>;

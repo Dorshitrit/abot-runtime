@@ -19,11 +19,53 @@ async function reviewExisting(
   providerId = "local",
 ) {
   await harness.wizard.open({ providerId });
+  if (providerId === "local") harness.chooseRoute("execution-agent-v1");
   harness.input("model-id", "new-model");
   harness.click("next");
 }
 
 describe("add model wizard", () => {
+  test("keeps saved and new providers in separate views across Back and reopening", async () => {
+    const h = createModelWizardHarness();
+    const choices = () => h.dialog.querySelectorAll('[data-runtime-setup-field="provider"]').map((item) => item.value);
+    await h.wizard.open({ providerList: "saved" });
+    expect(choices()).toEqual(["existing:local", "existing:cloud"]);
+    h.choose("existing:local");
+    h.click("next");
+    h.click("back");
+    expect(choices()).toEqual(["existing:local", "existing:cloud"]);
+    h.click("cancel");
+    await h.wizard.open({ providerList: "new" });
+    expect(choices()).toContain("new:ollama");
+    expect(choices().every((item) => item.startsWith("new:"))).toBe(true);
+    h.choose("new:ollama");
+    h.click("next");
+    h.chooseRoute("execution-agent-v1");
+    h.input("model-id", "sample");
+    h.input("connection-id", "local");
+    h.click("next");
+    expect(h.dialog.textContent).toContain("That connection ID already exists");
+    h.click("back");
+    expect(choices()).not.toContain("existing:local");
+    expect(h.dependencies.saveModel).not.toHaveBeenCalled();
+  });
+
+  test("offers a way to add the first provider when there are no saved connections", async () => {
+    const h = createModelWizardHarness({
+      loadSetup: async () => ({ ...modelSetupCatalog, providers: [] }),
+    });
+    await h.wizard.open({ providerList: "saved" });
+    expect(h.dialog.textContent).toContain("No saved connections");
+    expect(h.field("provider")).toBeNull();
+    h.click("add-provider");
+    expect(h.dialog.textContent).toContain("first model");
+    h.choose("new:ollama");
+    h.click("next");
+    h.chooseRoute("execution-agent-v1");
+    expect(h.field("connection-id")?.value).toBe("ollama");
+    expect(h.dependencies.saveModel).not.toHaveBeenCalled();
+  });
+
   test("preselects an existing provider and keeps the form node and key outside the review state until final save", async () => {
     const pending = deferred<any>();
     const requests: any[] = [];
@@ -71,7 +113,7 @@ describe("add model wizard", () => {
         model: "gpt-test",
         providerId: "cloud",
         apiKey: "synthetic-private-key",
-        contextWindowTokens: 32768,
+        contextWindowTokens: 256000,
         reasoningSummary: null,
       },
     ]);
@@ -116,7 +158,7 @@ describe("add model wizard", () => {
         profileId: "new-model",
         model: "new-model",
         providerId: "cloud",
-        contextWindowTokens: 32768,
+        contextWindowTokens: 256000,
         reasoningSummary: null,
       },
     ]);
@@ -135,6 +177,7 @@ describe("add model wizard", () => {
     await harness.wizard.open();
     harness.choose("new:ollama");
     harness.click("next");
+    harness.chooseRoute("execution-agent-v1");
     harness.input("model-id", "prototype");
     expect(harness.field("profile-id")?.value).toBe("model-prototype");
     harness.input("model-id", "existing-model");
@@ -159,6 +202,7 @@ describe("add model wizard", () => {
     expect(harness.requests).toEqual([
       {
         profileId: "custom-profile",
+        executionPolicy: "execution-agent-v1",
         contextWindowTokens: 32768,
         model: "existing-model",
         newProvider: {
@@ -177,6 +221,7 @@ describe("add model wizard", () => {
       await harness.wizard.open();
       harness.choose(choice);
       harness.click("next");
+      harness.chooseRoute("execution-agent-v1");
       harness.input("model-id", "gemma4:e4b-it-q4_K_M");
       expect(harness.field("profile-id")?.value).toBe("gemma4-e4b-it-q4_K_M");
       harness.click("back");
@@ -196,6 +241,7 @@ describe("add model wizard", () => {
   test("keeps the entered model and profile when Back retains the same provider", async () => {
     const harness = createModelWizardHarness();
     await harness.wizard.open({ providerId: "local" });
+    harness.chooseRoute("execution-agent-v1");
     harness.input("model-id", "gemma4:e4b-it-q4_K_M");
     harness.click("back");
     harness.choose("existing:local");
@@ -208,6 +254,7 @@ describe("add model wizard", () => {
   test("preserves an explicit profile ID when changing providers and entering another model", async () => {
     const harness = createModelWizardHarness();
     await harness.wizard.open({ providerId: "local" });
+    harness.chooseRoute("execution-agent-v1");
     harness.input("model-id", "gemma4:e4b-it-q4_K_M");
     harness.input("profile-id", "my-selected-profile");
     harness.click("back");
@@ -225,7 +272,7 @@ describe("add model wizard", () => {
         profileId: "my-selected-profile",
         model: "cloud-model",
         providerId: "cloud",
-        contextWindowTokens: 32768,
+        contextWindowTokens: 256000,
         reasoningSummary: null,
       },
     ]);
@@ -401,6 +448,7 @@ describe("add model wizard", () => {
     await harness.settled();
     harness.choose("existing:local");
     harness.click("next");
+    harness.chooseRoute("execution-agent-v1");
     harness.input("model-id", "new-model");
     harness.click("next");
     harness.click("finish");

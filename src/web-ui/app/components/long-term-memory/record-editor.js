@@ -1,46 +1,58 @@
 import { escapeAttribute, escapeHtml } from "../../lib/text-format.js";
-import { renderMemoryIcon } from "./icons.js";
+import { renderMemoryDialog } from "./memory-dialog.js";
 import { parseMemoryTags } from "./view-model.js";
 
-export function renderMemoryRecordEditor(view) {
+export function renderMemoryRecordEditor(view, feedback = "") {
   if (!view.editor) return "";
   const editing = view.editor.mode === "edit";
   const record = editing ? view.editorRecord : null;
-  if (editing && !record) {
-    return `
-      <section class="memory-editor-card" role="alert">
-        <p>This memory is no longer in the current result set.</p>
-        <button class="memory-editor-dismiss" type="button" data-memory-management-action="cancel-edit">Close</button>
-      </section>
-    `;
-  }
   const busy = view.mutation === view.editor.mode;
-  const content = view.editor.draft?.content ?? record?.content ?? "";
-  const tags = view.editor.draft?.tags ?? record?.tags ?? [];
+  const missing = editing && !record;
+  return renderMemoryDialog({
+    title: editing ? "Edit memory" : "Add memory",
+    titleId: "memoryRecordEditorTitle",
+    busy,
+    content: missing
+      ? missingMemoryNotice(feedback, busy)
+      : memoryEditorForm(view.editor, record, feedback, busy),
+  });
+}
+
+function missingMemoryNotice(feedback, busy) {
   return `
-    <form class="memory-editor-card" data-memory-editor>
-      <div class="memory-editor-heading">
-        <div>
-          <h5>${editing ? "Update stored memory" : "Add a memory"}</h5>
-          <p>${editing ? "Refine what ABot should recall." : "Store a fact that should be available in future conversations."}</p>
-        </div>
-        <button class="memory-icon-button" type="button" data-memory-management-action="cancel-edit" aria-label="Close memory editor" title="Close memory editor" ${busy ? "disabled" : ""}>${renderMemoryIcon("close")}</button>
-      </div>
+    <div class="memory-dialog-body">
+      <p role="alert">This memory is no longer in the current result set.</p>
+      ${feedback}
+      <footer class="memory-dialog-actions">
+        <button type="button" data-memory-dialog-close ${busy ? "disabled" : ""}>Close</button>
+      </footer>
+    </div>
+  `;
+}
+
+function memoryEditorForm(editor, record, feedback, busy) {
+  const content = editor.draft?.content ?? record?.content ?? "";
+  const tags = editor.draft?.tags ?? record?.tags ?? [];
+  const disabled = busy ? "disabled" : "";
+  const saveLabel = record ? "Save changes" : "Add memory";
+  return `
+    <form class="memory-dialog-body" data-memory-editor>
       <label>
-        <span>What should ABot remember?</span>
-        <textarea spellcheck="false" data-memory-editor-content rows="3" required ${busy ? "disabled" : ""}>${escapeHtml(content)}</textarea>
+        What should ABot remember?
+        <textarea spellcheck="false" data-memory-editor-content rows="4" dir="auto"
+          placeholder="A preference, decision or useful detail…" autofocus required ${disabled}>${escapeHtml(content)}</textarea>
       </label>
       <label>
-        <span>Tags <small>Separate with commas</small></span>
-        <input data-memory-editor-tags type="text" value="${escapeAttribute(
-          Array.isArray(tags) ? tags.join(", ") : "",
-        )}" ${busy ? "disabled" : ""} />
+        Tags
+        <input data-memory-editor-tags type="text" dir="auto" placeholder="writing, projects"
+          value="${escapeAttribute(Array.isArray(tags) ? tags.join(", ") : "")}" ${disabled} />
+        <small>Separate tags with commas</small>
       </label>
-      <div class="memory-editor-actions">
-        <button class="primary-button" type="submit" ${busy ? "disabled" : ""}>
-          ${busy ? "Saving…" : editing ? "Save changes" : "Add memory"}
-        </button>
-      </div>
+      ${feedback}
+      <footer class="memory-dialog-actions">
+        <button type="button" data-memory-dialog-close ${disabled}>Cancel</button>
+        <button class="primary-button" type="submit" ${disabled}>${busy ? "Saving…" : saveLabel}</button>
+      </footer>
     </form>
   `;
 }

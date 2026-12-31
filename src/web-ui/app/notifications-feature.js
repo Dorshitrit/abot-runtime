@@ -40,6 +40,7 @@ export function createNotificationsFeature({ dom, state, client, shell, getEnvir
     getEnvironmentId,
     getSessionId: () => state.currentSessionId,
     getAgentId: () => agents?.attendedId() || "",
+    isSessionCovered: () => agents?.coversChat?.() ?? false,
     getWorkspace: shell.activeWorkspace,
     isConnected: () => state.connected && client.supportsNotifications(),
     send,

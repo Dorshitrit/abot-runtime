@@ -117,7 +117,8 @@ export function createModelContextAssessment(input: {
     });
     // Try once against all existing evidence. An optional addition must never evict a row
     // or trigger compaction. A newly compacted input gets its own fresh assessment.
-    let offer = reference;
+    const canShareWithInvocation = !reference?.requiredProfileId || reference.requiredProfileId === admission.invocation.profile.id;
+    let offer = canShareWithInvocation ? reference : undefined;
     const count = async (candidate: readonly ChatMessage[]) => {
       const messages = projectWire(candidate);
       if (offer) {

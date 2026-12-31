@@ -23,5 +23,5 @@ export function notificationIssueAction(item, busy) {
   const label = kind === "step-timeout" ? "Review timeout"
     : kind === "model-settings" ? "Model settings" : "";
   if (!label) return "";
-  return `<button type="button" data-notification-action="review-issue" data-notification-id="${escapeAttribute(item.id)}" ${busy ? "disabled" : ""}>${label}</button>`;
+  return `<button type="button" class="workspace-link" data-notification-action="review-issue" data-notification-id="${escapeAttribute(item.id)}" ${busy ? "disabled" : ""}>${label}</button>`;
 }

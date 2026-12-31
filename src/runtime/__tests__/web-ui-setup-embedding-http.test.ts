@@ -100,6 +100,11 @@ describe("extended onboarding HTTP boundary", () => {
       ok: true,
       status: { enabled: false, providers: [{ id: "ollama", type: "ollama" }] },
     });
+    expect(await get("runtime/memory?usage=1")).toMatchObject({
+      ok: true,
+      usage: { resourceProfileIds: [], resourcesVerified: false },
+      status: { enabled: false, providers: [{ id: "ollama", type: "ollama" }] },
+    });
     expect(await get("runtime/memory/models?provider=ollama")).toMatchObject({
       ok: true,
       catalog: { supported: true, models: ["fixture-embedding"] },

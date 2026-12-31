@@ -76,7 +76,7 @@ function assertValidationSelection(
   }
   const gate = workflow.jobs.validate;
   expect(expressionBoolean(gate.if, scenario)).toBe(true);
-  expect(evaluateCiExpression(gate.if, scenario).alwaysCalls).toBe(1);
+  expect(expressionBoolean(gate.if, { ...scenario, cancelled: true })).toBe(false);
   const checkNames = { full: "validate", package: "package-validation", waiting: waitingName };
   expect(evaluateCiExpression(gate.name!, scenario).value.coerceString()).toBe(checkNames[mode]);
   const full = evaluateCiExpression(gate.env!.RUN_FULL_VALIDATION, scenario).value;

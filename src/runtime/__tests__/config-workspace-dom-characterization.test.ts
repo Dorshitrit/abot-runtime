@@ -290,9 +290,17 @@ describe("config workspace DOM characterization", () => {
       return html.indexOf(`id="config${name}Panel"`);
     });
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
-    expect(html).toContain('role="region"');
-    for (const role of ["tablist", "tab", "tabpanel"])
-      expect(html).not.toContain(`role="${role}"`);
+    // Sidebar destinations remain regions. Only Models has nested settings tabs.
+    const regions = html.match(/<section\s+id="config\w+Panel"[^>]*>/gu) ?? [];
+    expect(regions).toHaveLength(CONFIG_SECTIONS.length);
+    for (const region of regions) expect(region).toContain('role="region"');
+    const modelContent = html.slice(positions[0], positions[1]);
+    expect(modelContent).toContain('data-view-tabs="model-library"');
+    expect(modelContent).toContain('data-view-tabs="model-editor"');
+    for (const role of ["tablist", "tab", "tabpanel"]) {
+      expect(modelContent).toContain(`role="${role}"`);
+      expect(html.slice(0, positions[0]) + html.slice(positions[1])).not.toContain(`role="${role}"`);
+    }
     for (const action of [
       "add-calibration",
       "field",

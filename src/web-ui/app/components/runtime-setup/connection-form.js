@@ -1,6 +1,7 @@
 import { renderSetupPromptCacheField, setupPromptCacheInput } from "./prompt-cache-fields.js";
 import { renderSetupReasoningSummaryField, setupReasoningSummaryInput } from "./reasoning-summary-fields.js";
-import { renderChatgptLogo } from "../chatgpt-accounts/sign-in-button.js";
+import { providerOptions, selectedOption } from "./provider-selection.js";
+import { renderProviderIcon } from "../model-provider-icon.js";
 import { renderConnectionInspection } from "./connection-inspection.js";
 import { renderSetupReasoningFields, validateSetupReasoningFields } from "./reasoning-fields.js";
 import { escapeAttribute, escapeHtml, textOf } from "../../lib/text-format.js";
@@ -12,17 +13,33 @@ import {
   validateRuntimeSetupModelId,
 } from "./validation.js";
 
-export function renderProviderChoices(state) {
-  const options = state.providers
-    .map(
-      (provider) => `<label class="runtime-provider-option">
-    <input type="radio" name="runtimeSetupProvider" value="${escapeAttribute(provider.id)}" data-runtime-setup-field="provider" ${state.provider === provider.id ? "checked" : ""} />
-    ${["openai-chatgpt", "new:openai-chatgpt"].includes(provider.id) ? `<span class="chatgpt-provider-logo">${renderChatgptLogo()}</span>` : ""}
-    <span><strong>${escapeHtml(provider.label)}</strong><small>${escapeHtml(provider.description || (usesProviderApiKey(provider.id) ? "A hosted model using your API key" : "A model on your computer or server"))}</small></span>
-  </label>`,
-    )
+function renderProviderGroup(state, providers, title = "") {
+  const options = providers
+    .map((provider) => {
+      const type = provider.type || provider.id.replace(/^new:/, "");
+      const description = provider.description ?? (type === "openai-chatgpt"
+        ? "Use your ChatGPT plan"
+        : usesProviderApiKey(type)
+          ? "A hosted model using your API key"
+          : "A model on your computer or server");
+      return `<label class="runtime-provider-option">
+        <input type="radio" name="runtimeSetupProvider" value="${escapeAttribute(provider.id)}" data-runtime-setup-field="provider" ${selectedOption(state) === provider.id ? "checked" : ""} />
+        ${state.showProviderIcons ? renderProviderIcon(type) : ""}
+        <span class="runtime-provider-copy"><strong>${escapeHtml(provider.label)}</strong>${description ? `<small>${escapeHtml(description)}</small>` : ""}</span>
+      </label>`;
+    })
     .join("");
-  return `<fieldset class="runtime-provider-fieldset"><legend class="sr-only">Choose a provider</legend><div class="runtime-provider-options">${options}</div></fieldset>`;
+  return `<div class="runtime-provider-options"${title ? ` role="group" aria-label="${escapeAttribute(title)}"` : ""}>
+    ${title ? `<h4>${escapeHtml(title)}</h4>` : ""}${options}
+  </div>`;
+}
+
+export function renderProviderChoices(state) {
+  const grouped = state.savedProviders?.length && state.providers.length;
+  return `<fieldset class="runtime-provider-fieldset"><legend class="sr-only">Choose a provider</legend>
+    ${state.savedProviders?.length ? renderProviderGroup(state, state.savedProviders, grouped ? "Saved connections" : "") : ""}
+    ${state.providers.length ? renderProviderGroup(state, providerOptions(state), grouped ? "New connection" : "") : ""}
+  </fieldset>`;
 }
 
 export function renderConnectionField({
@@ -73,7 +90,9 @@ export function renderConnectionFields(state) {
       error: state.contextWindowFeedback?.message,
       step: "1",
       readonly: !canEditSetupConnection(state),
-      help: "Use a value supported by your model. Larger windows need more memory on local servers. You can change this later in Models.",
+      help: providerType === "openai"
+        ? "Check your model’s context limit. ABot suggests up to 256,000 tokens and lowers the suggestion for known smaller windows."
+        : "Use a value supported by your model. Larger windows need more memory on local servers. You can change this later in Models.",
     });
   const reasoning = renderSetupReasoningFields(state, !canEditSetupConnection(state)) + renderSetupPromptCacheField(state, !canEditSetupConnection(state)) + renderSetupReasoningSummaryField(state, !canEditSetupConnection(state));
   if (providerType === "openai-chatgpt") return '<div data-chatgpt-connection></div>' + model + reasoning;
@@ -90,16 +109,16 @@ export function renderConnectionFields(state) {
       idPrefix, field: "api-key", label: "API key (if your server requires one)", type: "password",
       required: selectedProvider?.requiresApiKey === true && !credentialConfigured,
       placeholder: credentialConfigured ? "Leave blank to keep your saved key" : "Optional server API key",
-      help: "Saved privately on the ABot server. Leave empty for a server without authentication.",
+      help: "Leave empty for a server without authentication. If you go back to the provider list, re-enter your key before saving.",
     });
     const managedSlot = !state.existingProvider && canEditSetupConnection(state)
       ? '<div data-managed-llama-slot></div>' : "";
-    return managedSlot + model + address + key + renderConnectionInspection(state) + reasoning;
+    const manual = address + key + renderConnectionInspection(state) + model;
+    return managedSlot + `<fieldset data-local-manual aria-label="Server connection">${manual}</fieldset>` + reasoning;
   }
   if (providerType === "ollama") {
-    if (state.existingProvider) return model + renderConnectionInspection(state) + reasoning;
+    if (state.existingProvider) return renderConnectionInspection(state) + model + reasoning;
     return (
-      model +
       renderConnectionField({
         idPrefix,
         field: "ollama-base-url",
@@ -109,7 +128,7 @@ export function renderConnectionFields(state) {
         readonly: !canEditSetupConnection(state),
         placeholder: "http://127.0.0.1:11434",
         help: "Use the address reachable from the computer running ABot.",
-      }) + renderConnectionInspection(state) + reasoning
+      }) + renderConnectionInspection(state) + model + reasoning
     );
   }
   const discovery = discoversProviderModels(providerType) ? renderConnectionInspection(state) : "";
@@ -133,7 +152,8 @@ export function renderConnectionFields(state) {
 
 function modelIdHelp(providerType) {
   if (providerType === "ollama")
-    return "Use Discover models to check installed names. Saving settings does not verify that this model is installed.";
+    return "Choose a discovered model or enter its ID. Saving does not run the model.";
+  if (providerType === "llamacpp") return "Check the connection to choose a model, or enter its ID manually.";
   if (discoversProviderModels(providerType))
     return "Enter a model ID, or use Discover models to list the models your API key can use.";
   return "Enter the model name provided by your service.";

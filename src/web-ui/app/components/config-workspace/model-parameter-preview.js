@@ -74,12 +74,13 @@ export function modelParameterPreviewCandidate(state) {
 function captureFocusedControl(root) {
   const active = root?.ownerDocument?.activeElement;
   if (!active || !root.contains(active)) return undefined;
-  if (!active.dataset?.configAction) return undefined;
+  const selector = active.dataset?.configAction ? "[data-config-action]" : "[data-view-control]";
+  if (!active.dataset?.configAction && !active.dataset?.viewControl) return undefined;
   const identity = { ...active.dataset };
   const start = active.selectionStart;
   const end = active.selectionEnd;
   return () => {
-    for (const element of root.querySelectorAll("[data-config-action]")) {
+    for (const element of root.querySelectorAll(selector)) {
       if (!Object.entries(identity).every(([key, value]) => element.dataset[key] === value)) continue;
       element.focus({ preventScroll: true });
       if (typeof start === "number" && typeof end === "number") element.setSelectionRange?.(start, end);

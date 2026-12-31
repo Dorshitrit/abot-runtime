@@ -4,6 +4,7 @@ export type ModelProviderTraits = Readonly<{
   defaultAddress?: string;
   discoversModels?: boolean;
   contextWindowTokens?: number;
+  contextWindowLimits?: Readonly<Record<string, number>>;
   supportedModels?: readonly string[];
   promptCacheHelp?: string;
 }>;

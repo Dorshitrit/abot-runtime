@@ -9,7 +9,7 @@ import { createAgentRecovery, pausedAgentChatBlock } from "./recovery.js";
 import { createAgentDrafts } from "./drafts.js";
 import { createAgentWizard } from "./wizard-controller.js";
 
-export function createAgentsWorkspaceController({ client, view, storage, getEnvironmentId, onProjectCreated, onNavigationChange = () => {}, onAttendanceChange = () => {}, viewport = window, documentRoot = document }) {
+export function createAgentsWorkspaceController({ client, view, storage, getEnvironmentId, onProjectCreated, onNavigationChange = () => {}, onAttendanceChange = () => {}, onLastWindowClosed = () => {}, viewport = window, documentRoot = document }) {
   let migration = null;
   const drafts = createAgentDrafts(storage, { onConflict: (error) => migration?.conflict(error) });
   let environment = "", revision = 0, selected = "", detail = null, models = [], active = false, generation = 0, timer = 0, loading = false;
@@ -155,6 +155,7 @@ export function createAgentsWorkspaceController({ client, view, storage, getEnvi
     if(selected===id) activate('');
     chats.delete(id); view.closeWindow(id);
     if(!selected && chats.size) activate([...chats.keys()].at(-1));
+    if (!chats.size) onLastWindowClosed();
   }
   async function select(id) {
     if(wizard.active() || schedules.active() || migration.active()) return;

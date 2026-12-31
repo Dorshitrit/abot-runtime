@@ -1,0 +1,215 @@
+/* Keep the diagram, zoom controls and scrolled scene independent of the step panel. */
+.automation-canvas {
+  --wire: var(--line-strong);
+  --board: color-mix(in srgb, var(--bg) 65%, var(--panel));
+  min-width: 0;
+  background: radial-gradient(circle, color-mix(in srgb, var(--muted-2) 24%, transparent) .8px, transparent 1px) center / 17px 17px, var(--board);
+}
+.automation-camera { display: flex; flex-direction: column; height: 100%; min-width: 0; }
+.automation-camera-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 12px;
+}
+.automation-camera-controls {
+  display: inline-flex;
+  align-items: center;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+.automation-camera-controls button {
+  display: grid;
+  place-items: center;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+.automation-camera-controls button:hover { background: var(--control-bg-hover); color: var(--text); }
+.automation-camera-controls .workspace-icon { width: 14px; height: 14px; }
+.automation-camera-controls [data-camera-level] { min-width: 54px; color: var(--text); }
+.automation-camera-viewport {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  margin-inline: 8px;
+  overflow: auto;
+  cursor: grab;
+}
+.automation-camera-viewport[data-panning="true"] { cursor: grabbing; user-select: none; }
+.automation-camera-viewport:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.automation-timeline { min-width: 0; max-width: 800px; margin: auto; padding-block: 24px; }
+.automation-camera-scene { flex: none; width: min(100%, 800px); max-width: none; padding-block: 8px 30px; }
+.automation-origin,
+.automation-node,
+.automation-finish {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: min(100%, 234px);
+  min-height: 63px;
+  margin-inline: auto;
+  padding: 11px 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: var(--font-size-lg);
+  line-height: 1.35;
+  text-align: start;
+}
+.automation-origin .workspace-icon,
+.automation-node .workspace-icon { flex: none; width: 19px; height: 19px; color: var(--muted); }
+.automation-node-copy { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.automation-node-copy strong { font-weight: 550; }
+.automation-node-copy small,
+.automation-node-copy .automation-tool-identity { color: var(--muted); font-size: var(--font-size-sm); }
+.automation-node-copy .automation-tool-identity {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.automation-node-copy .automation-tool-identity :is(.automation-tool-identity-name, .automation-tool-identity-operation) {
+  display: inline;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.automation-node-copy .automation-tool-identity-operation::before { content: "· "; }
+.automation-node[draggable="true"] { cursor: grab; }
+.automation-node[draggable="true"]:active { cursor: grabbing; }
+button.automation-origin:hover, .automation-node:hover { border-color: var(--muted-2); background: var(--control-fill); }
+.automation-node[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--green) 6%, var(--panel));
+  border-color: var(--green);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--green) 14%, transparent);
+}
+.automation-node[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: 8px;
+  top: 8px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--green);
+}
+.automation-node[aria-pressed="true"] .workspace-icon,
+.automation-node[data-state="succeeded"] .automation-node-status { color: var(--green); }
+.automation-node[data-state="running"] { border-color: var(--accent); }
+.automation-node[data-state="running"] .automation-node-status { color: var(--accent); }
+.automation-node:is([data-state="failed"], [data-state="interrupted"]) .automation-node-status { color: var(--danger); }
+.automation-node-status::first-letter { text-transform: uppercase; }
+.automation-finish { width: fit-content; gap: 8px; min-height: 38px; padding: 7px 17px; border-radius: 23px; font-size: var(--font-size-md); }
+.automation-finish .workspace-icon { width: 15px; height: 15px; }
+
+/* Each connector is one insertion target, including the start and end of every branch. */
+.automation-connector {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 1px;
+  min-height: 26px;
+  margin-inline: auto;
+  background: var(--wire);
+}
+.automation-connector[data-active="true"] { background: var(--green); }
+button.automation-drop-target {
+  width: 40px;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.automation-drop-target::before, .automation-first-step::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  width: 1px;
+  background: var(--wire);
+}
+.automation-drop-target:not(.automation-first-step) > span {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--wire);
+  border-radius: 50%;
+  background: var(--panel);
+}
+.automation-drop-target .workspace-icon { width: 14px; height: 14px; }
+.automation-drop-target:is(:hover, :focus-visible, [data-drag-over="true"], [data-insertion-selected="true"]) {
+  --wire: var(--green);
+  color: var(--text);
+}
+button.automation-first-step {
+  gap: 6px;
+  width: min(100%, 234px);
+  margin-block: 20px;
+  padding: 16px;
+  border: 1px dashed var(--wire);
+  border-radius: 9px;
+  background: var(--panel);
+  color: var(--text);
+}
+.automation-first-step::before { inset-block: auto 100%; height: 21px; }
+.automation-first-step::after { inset-block: 100% auto; height: 21px; }
+.automation-first-step .workspace-icon { width: 18px; height: 18px; }
+.automation-first-step-copy { display: grid; gap: 4px; }
+.automation-first-step-copy small { font-size: var(--font-size-sm); line-height: 1.4; color: var(--muted); }
+
+/* The split and join meet the outer branches at their centers, even with nested groups. */
+.automation-fork,
+.automation-join {
+  display: block;
+  margin-inline: auto;
+  width: fit-content;
+  padding: 4px 8px;
+  background: var(--board);
+  color: var(--muted);
+  font-size: var(--font-size-sm);
+}
+.automation-branches-viewport { min-width: 0; overflow-x: auto; }
+.automation-camera-scene .automation-branches-viewport { overflow: visible; }
+.automation-branches {
+  --lane: calc((100% + var(--branch-gap)) / var(--lanes));
+  position: relative;
+  display: grid;
+  gap: var(--branch-gap);
+  margin-inline: auto;
+}
+.automation-branches::before,
+.automation-branches::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: calc((var(--lane) * var(--first-lanes) - var(--branch-gap)) / 2);
+  inset-inline-end: calc((var(--lane) * var(--last-lanes) - var(--branch-gap)) / 2);
+  border-top: 1px solid var(--wire);
+}
+.automation-branches::before { top: 0; }
+.automation-branches::after { bottom: 0; }
+.automation-branch { container: automation-branch / inline-size; min-width: 0; }
+.automation-branch-sequence { display: flex; flex-direction: column; height: 100%; }
+.automation-branch-sequence > .automation-connector:last-child { flex-grow: 1; }
+.automation-branch .automation-node { width: min(100%, 256px); }
+@container automation-branch (max-width: 182px) {
+  .automation-branch .automation-node { flex-direction: column; align-items: start; gap: 7px; padding: 10px; }
+}
+@media (pointer: coarse) {
+  .automation-camera-controls button { min-height: 40px; min-width: 36px; }
+  button.automation-drop-target { min-height: 46px; }
+}

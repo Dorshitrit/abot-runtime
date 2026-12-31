@@ -55,6 +55,11 @@ export function createWorkspaceShell({
   const operationsSection = createOperationsSection({
     buttons: dom.operationsTabButtons,
     pages: dom.operationsTabPages,
+    refreshButtons: {
+      runtime: dom.refreshRuntimeButton,
+      logs: dom.refreshLogsButton,
+      health: dom.refreshHealthButton,
+    },
     onNavigationChange: noteShellNavigation,
   });
 

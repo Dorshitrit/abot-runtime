@@ -18,26 +18,22 @@ export function createSpaceArchive({ ui, read, currentSpace, report }) {
   const moreMessages = ui("archive-more");
   const archivedFeed = ui("archive-feed");
   const archiveMeta = ui("archive-meta");
-  const copyReference = spaceElement("button", "Copy discussion reference");
-  copyReference.type = "button";
-  const reference = spaceElement("input");
-  reference.readOnly = true;
-  reference.hidden = true;
-  reference.setAttribute("aria-label", "Archived discussion reference");
-  archiveMeta.after(copyReference, reference);
+  const copyReference = ui("copy-reference");
+  const copyLabel = ui("copy-label");
+  const reference = ui("reference");
   copyReference.addEventListener("click", async () => {
     const id = discussionId;
     if (!id) return;
     const text = JSON.stringify({ action: "archive", discussionId: id });
     try {
       await navigator.clipboard.writeText(text);
-      if (discussionId === id) copyReference.textContent = "Reference copied";
+      if (discussionId === id) copyLabel.textContent = "Reference copied";
     } catch {
       if (discussionId !== id) return;
       reference.value = text;
       reference.hidden = false;
       reference.select();
-      copyReference.textContent = "Text selected · use Copy";
+      copyLabel.textContent = "Text selected · use Copy";
     }
   });
   async function openTranscript(item, older = false) {
@@ -45,7 +41,7 @@ export function createSpaceArchive({ ui, read, currentSpace, report }) {
     const spaceId = currentSpace();
     if (!older) {
       discussionId = item.id;
-      copyReference.textContent = "Copy discussion reference";
+      copyLabel.textContent = "Copy discussion reference";
       reference.hidden = true;
       oldest = undefined;
       ui("history-index").hidden = true;
@@ -79,7 +75,7 @@ export function createSpaceArchive({ ui, read, currentSpace, report }) {
       if (seq !== generation) return;
       const rows = page.discussions.map(item => spaceListRow(item.title,
         [formatSpaceTime(item.endedAt), item.participants.join(", "), item.messageCount === 1 ? "1 message" : item.messageCount + " messages"].filter(Boolean).join(" · "),
-        () => openTranscript(item)));
+        () => openTranscript(item), "chat"));
       ui("history-list").append(...rows);
       if (!older && !rows.length) ui("history-list").append(spaceElement("p", "Completed discussions will appear here.", "spaces-muted"));
       nextBefore = page.nextBefore;

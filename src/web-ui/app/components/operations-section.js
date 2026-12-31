@@ -1,9 +1,11 @@
-import { wrappedIndex } from "../ui-behavior.js";
+import { bindViewTabControls } from "./view-tabs.js";
+import { workspaceIcon } from "./workspace-icon.js";
 import { textOf } from "../lib/text-format.js";
 
 export function createOperationsSection({
   buttons,
   pages,
+  refreshButtons = {},
   onNavigationChange = () => {},
 }) {
   let currentTab = "runtime";
@@ -27,26 +29,20 @@ export function createOperationsSection({
       page.hidden = !active;
       page.inert = !active;
     }
+    for (const [tab, control] of Object.entries(refreshButtons)) {
+      if (control) control.hidden = tab !== nextTab;
+    }
     onNavigationChange();
   }
 
-  function navigateTab(event, button) {
-    const isArrowNavigation =
-      event.key === "ArrowLeft" || event.key === "ArrowRight";
-    if (!isArrowNavigation) return;
-    event.preventDefault();
-    const delta = event.key === "ArrowRight" ? 1 : -1;
-    const next =
-      buttons[wrappedIndex(buttons.indexOf(button), delta, buttons.length)];
-    next?.focus();
-    activateTab(next?.dataset.tab);
-  }
-
   function bind() {
-    for (const button of buttons) {
-      button.addEventListener("click", () => activateTab(button.dataset.tab));
-      button.addEventListener("keydown", (event) => navigateTab(event, button));
+    for (const control of Object.values(refreshButtons)) {
+      control?.insertAdjacentHTML("afterbegin", workspaceIcon("refresh"));
     }
+    bindViewTabControls(buttons, (button, keyboard) => {
+      activateTab(button.dataset.tab);
+      if (keyboard) button.focus();
+    });
   }
 
   return { activateTab, activeTab: () => currentTab, bind };

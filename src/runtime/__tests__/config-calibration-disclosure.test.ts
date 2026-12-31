@@ -19,13 +19,7 @@ function createHarness() {
       input: { value: "Unsaved description" },
     },
   ];
-  const section = {
-    open: true,
-    dataset: { calibrationSectionKey: "model:local" },
-    children: profiles,
-  };
   const state = {
-    expandedCalibrationSections: new Set(["model:local"]),
     expandedCalibrationKeys: new Set([
       "model:local:draft",
       "model:local:review",
@@ -33,10 +27,10 @@ function createHarness() {
     rawDraftsByKey: new Map([["model:local", "unsaved draft"]]),
   };
   const root = Object.freeze({
-    querySelectorAll: vi.fn(() => [section, ...profiles]),
+    querySelectorAll: vi.fn(() => profiles),
   });
   const disclosure = createConfigCalibrationDisclosure({ state, root });
-  return { disclosure, profiles, root, state, section };
+  return { disclosure, profiles, root, state };
 }
 
 afterEach(() => vi.restoreAllMocks());
@@ -54,7 +48,7 @@ describe("Config calibration disclosure lifecycle", () => {
     disclosure.setActive(true);
 
     expect(root.querySelectorAll).toHaveBeenCalledExactlyOnceWith(
-      "details[data-calibration-key], details[data-calibration-section-key]",
+      "details[data-calibration-key]",
     );
     expect(profiles.map((profile) => profile.open)).toEqual([false, false]);
     expect(state.expandedCalibrationKeys.size).toBe(0);
@@ -112,37 +106,21 @@ describe("Config calibration disclosure lifecycle", () => {
     expect(root.querySelectorAll).toHaveBeenCalledTimes(2);
   });
 
-  test("closing the outer section preserves inner expansion and unsaved nodes until Config is entered again", () => {
-    const { disclosure, profiles, state, section } = createHarness();
-    const input = profiles[0]!.input;
-    const children = section.children;
-    section.open = false;
-    rememberCalibrationDisclosure(state, section);
-    expect(state.expandedCalibrationSections.size).toBe(0);
-    expect(state.expandedCalibrationKeys.has("model:local:draft")).toBe(true);
-    expect(profiles[0]!.open).toBe(true);
-    expect(section.children).toBe(children);
-    expect(profiles[0]!.input).toBe(input);
-    expect(input.value).toBe("Unsaved name");
-
-    section.open = true;
-    rememberCalibrationDisclosure(state, section);
-    expect(state.expandedCalibrationSections.has("model:local")).toBe(true);
-    expect(profiles[0]!.open).toBe(true);
-    profiles[0]!.open = false;
-    rememberCalibrationDisclosure(state, profiles[0]);
-    expect(state.expandedCalibrationKeys.has("model:local:draft")).toBe(false);
-    expect(state.expandedCalibrationSections.has("model:local")).toBe(true);
-    expect(() => rememberCalibrationDisclosure(state, {})).not.toThrow();
-
-    disclosure.setActive(true);
-    expect(section.open).toBe(false);
-    expect(state.expandedCalibrationSections.size).toBe(0);
-    expect(profiles[0]!.input).toBe(input);
-    expect(input.value).toBe("Unsaved name");
+  test("closing one profile preserves its draft and the other profile's expansion", () => {
+    const { profiles, state } = createHarness();
+    const [first, second] = profiles;
+    first!.open = false;
+    rememberCalibrationDisclosure(state, first);
+    expect([...state.expandedCalibrationKeys]).toEqual(["model:local:review"]);
+    expect(second!.open).toBe(true);
+    expect(first!.input.value).toBe("Unsaved name");
+    rememberCalibrationDisclosure(state, { dataset: { modelPluginDetails: "files" } });
+    expect([...state.expandedCalibrationKeys]).toEqual(["model:local:review"]);
   });
-  test("records outer disclosure toggles through the native capture listener", () => {
-    const { state, section } = createHarness();
+
+  test("records profile toggles through the native capture listener", () => {
+    const { state, profiles } = createHarness();
+    const profile = profiles[0]!;
     const addEventListener = vi.fn();
     createConfigWorkspaceEvents({
       state,
@@ -156,12 +134,12 @@ describe("Config calibration disclosure lifecycle", () => {
       ([event]) => event === "toggle",
     )!;
     expect(registration[2]).toBe(true);
-    section.open = false;
-    registration[1]({ target: section });
-    expect(state.expandedCalibrationSections.size).toBe(0);
-    section.open = true;
-    registration[1]({ target: section });
-    expect(state.expandedCalibrationSections.has("model:local")).toBe(true);
+    profile.open = false;
+    registration[1]({ target: profile });
+    expect(state.expandedCalibrationKeys.has("model:local:draft")).toBe(false);
+    profile.open = true;
+    registration[1]({ target: profile });
+    expect(state.expandedCalibrationKeys.has("model:local:draft")).toBe(true);
     expect(state.expandedCalibrationKeys.size).toBe(2);
   });
 });

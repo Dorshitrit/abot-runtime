@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import { readEmbeddingProfileId } from "../../runtime/long-term-memory/onboarding/embedding-profile-id.js";
+import type { LongTermMemoryOnboardingStatus } from "../../runtime/long-term-memory/onboarding/contracts.js";
 import type { ModelProviderAdapterRegistry } from "../../model-gateway/index.js";
 import { createLocalLongTermMemoryOnboardingService } from "../../runtime/adapters/long-term-memory/onboarding-service.js";
 import { parseMemoryEmbeddingConnectionInput } from "./memory-embedding-connection-input.js";
@@ -7,6 +10,16 @@ import {
 } from "./setup-embedding-provider.js";
 import { SetupEmbeddingFailure } from "./setup-embedding-service.js";
 import { RuntimeSetupError } from "./runtime-setup-input.js";
+
+// A saved profile may also be used by Resources. Adding a connection must
+// never redirect that profile or discard its label and provider options.
+function connectionProfileId(status: LongTermMemoryOnboardingStatus, requested: string | undefined, providerId: string, model: string): string {
+  const id = readEmbeddingProfileId(requested ?? status.profileId);
+  const previous = status.embeddingProfiles.find(profile => profile.id === id);
+  if (!previous) return id;
+  if (previous.providerId === providerId && previous.model === model) return id;
+  return `embedding-${randomUUID()}`;
+}
 
 /** Adds an embedding connection without applying onboarding's plugin policy. */
 export class MemoryEmbeddingConnectionService {
@@ -39,7 +52,7 @@ export class MemoryEmbeddingConnectionService {
       return await service.enable({
         providerId: prepared.providerId,
         model: input.model,
-        profileId: input.profileId ?? current.profileId,
+        profileId: connectionProfileId(current, input.profileId, prepared.providerId, input.model),
         emitClientEvents: input.emitClientEvents ?? current.emitClientEvents,
         abortSignal,
       });

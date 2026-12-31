@@ -47,6 +47,19 @@ export function createSocketConnectionFeature({ panel, client, getEnvironmentId,
     schedule();
   }
 
+  function canWatchSocketStatus(id) {
+    if (!active || suspended) return false;
+    if (!supported() || !ready()) return false;
+    return Boolean(id);
+  }
+
+  // Preserve the app offer when the store opens in a new tab. Never retain a credential form this way.
+  function shouldCloseSocketDialog(available, next) {
+    if (!watching || next) return false;
+    if (!available) return true;
+    return !dialog.isOfferingApp();
+  }
+
   function sync() {
     const id = getEnvironmentId();
     const changed = id !== environment;
@@ -57,9 +70,10 @@ export function createSocketConnectionFeature({ panel, client, getEnvironmentId,
       unavailable = false;
       status = null;
     }
-    const next = Boolean(active && !suspended && supported() && ready() && id && documentRoot.visibilityState !== "hidden");
+    const available = canWatchSocketStatus(id);
+    const next = available && documentRoot.visibilityState !== "hidden";
     if (next === watching && !changed) return;
-    if (watching && !next) dialog.close(false);
+    if (shouldCloseSocketDialog(available, next)) dialog.close(false);
     watching = next;
     revision++;
     clearTimeout(timer);

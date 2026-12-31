@@ -1,3 +1,4 @@
+import { MODEL_EXECUTION_ROUTES } from "../model-route-choices.js";
 import { parsePromptCacheInput } from "./prompt-cache.js";
 import { parseReasoningSummaryInput } from "./reasoning-summary.js";
 import { modelParameterInputValidationError } from "./model-parameter-input-drafts.js";
@@ -16,19 +17,6 @@ export const CONFIG_CATEGORIES = [
 ];
 
 const DEFAULT_MODEL_EXECUTION_POLICY = "supervisor-worker-v1";
-
-export const MODEL_EXECUTION_ROUTES = Object.freeze({
-  "supervisor-worker-v1": Object.freeze({
-    label: "Supervisor",
-    description:
-      "Can answer directly, assign a task to a Worker, or plan a sequence of tasks. Workers use tools and the Supervisor evaluates the results.",
-  }),
-  "execution-agent-v1": Object.freeze({
-    label: "Execution Agent",
-    description:
-      "Handles the request end to end and can run tools directly. It may consult a Planner or Auditor while remaining responsible for execution and the final response.",
-  }),
-});
 
 export function isConfigObject(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -139,7 +127,6 @@ export function createConfigWorkspaceModel() {
     savingKeys: new Set(),
     savedKeys: new Set(),
     expandedCalibrationKeys: new Set(),
-    expandedCalibrationSections: new Set(),
     selectedConfigModelId: "",
     selectedRawConfigKey: "",
     activeCategory: "models",

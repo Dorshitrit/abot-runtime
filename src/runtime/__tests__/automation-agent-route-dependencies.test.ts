@@ -153,6 +153,10 @@ test.each([EA, SUPER] as const)("%s only invalidates approval when a reachable d
   const inherited = digest(withTools, [entry], runtime);
   const unaffected = digest(textOnly, [], runtime);
   const profile = runtime.models!.profiles!.selected!;
+  // A fixed decision timeout of the same base duration removes its reasoning extension.
+  const decision = policy === EA ? "execution.decision" : "supervisor.decision";
+  profile.calibration = { [decision]: { timeoutMs: 90_000 } };
+  expect(digest(textOnly, [], runtime)).not.toBe(unaffected);
   profile.calibration = { "capability.controls": { timeoutMs: 180_000 } };
   expect(digest(withTools, [entry], runtime)).not.toBe(inherited);
   expect(digest(textOnly, [], runtime)).toBe(unaffected);

@@ -48,7 +48,7 @@ test.each([
   },
 );
 
-test("preserves the template default on omission and applies only an explicit context override", async () => {
+test("uses template defaults for local models and preserves explicit OpenAI context", async () => {
   const template = JSON.parse(
     await readFile("examples/models/default.config.json", "utf8"),
   );
@@ -56,7 +56,7 @@ test("preserves the template default on omission and applies only an explicit co
     template.contextWindowTokens,
   );
   expect(
-    buildModelConfig(template, "openai", "fixture").contextWindowTokens,
+    buildModelConfig(template, "ollama", "fixture").contextWindowTokens,
   ).toBe(template.contextWindowTokens);
   expect(buildModelConfig(template, "openai", "fixture", 65536)).toMatchObject({
     contextWindowTokens: 65536,

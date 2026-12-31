@@ -27,6 +27,24 @@ function fixture(selectedAutomationId = "") {
   return { document, root, snapshot };
 }
 
+function openTitleSettings(root: FakeElement) {
+  root.querySelector('[data-action="show-settings"]')!.dispatch("click");
+  const name = root.querySelector('[data-automation-definition-form]')!.querySelector('[name="title"]')!;
+  expect(name.isBlocked()).toBe(false);
+  return name;
+}
+
+function browseTemplatesFromEditor(root: FakeElement) {
+  const menu = root.querySelector(".automation-editor-management")!;
+  const summary = menu.querySelector("summary")!;
+  expect(summary.isBlocked()).toBe(false);
+  expect(summary.attributes.get("aria-label")).toBe("Manage automation");
+  menu.open = true;
+  const templates = menu.querySelector('[data-action="templates"]')!;
+  expect(templates.isBlocked()).toBe(false);
+  templates.dispatch("click");
+}
+
 describe("ABot Studio library tabs", () => {
   test("moves available templates into their own Memory-style tab", () => {
     const { document, root, snapshot } = fixture();
@@ -48,6 +66,48 @@ describe("ABot Studio library tabs", () => {
     expect(templates.hidden).toBe(true);
   });
 
+  test("keeps creation actions available on both library tabs and routes controls to their existing actions", () => {
+    const { document, root, snapshot } = fixture();
+    const create = vi.fn();
+    const openAuthoringChat = vi.fn();
+    const refresh = vi.fn();
+    createAutomationsWorkspace({ root, documentRoot: document,
+      actions: { snapshot: () => snapshot, create, openAuthoringChat, refresh } });
+    const toolbar = root.querySelector(".view-tabs-bar")!;
+    expect(toolbar.hidden).toBe(false);
+    expect(toolbar.closest(".workspace-sheet")).not.toBeNull();
+    expect(toolbar.querySelector('[data-automation-library-tab="studio"]')?.textContent).toBe("Automations");
+    const reload = root.querySelector('[data-action="refresh"]')!;
+    expect(reload.attributes.get("aria-label")).toBe("Refresh automations");
+    reload.dispatch("click");
+    expect(refresh).toHaveBeenCalledOnce();
+    for (const tab of ["studio", "templates"]) {
+      toolbar.querySelector(`[data-automation-library-tab="${tab}"]`)!.dispatch("click");
+      expect(toolbar.querySelector(`[data-automation-library-tab="${tab}"]`)?.attributes.get("tabindex")).toBe("0");
+      toolbar.querySelector('[data-action="create"]')!.dispatch("click");
+      toolbar.querySelector('[data-action="describe"]')!.dispatch("click");
+    }
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(openAuthoringChat.mock.calls).toEqual([["", undefined], ["", undefined]]);
+  });
+
+  test("inspecting a template avoids draft creation and keeps notes with that template through a refresh", () => {
+    const { document, root, snapshot } = fixture();
+    const createTemplate = vi.fn();
+    const starter = { ...snapshot.templateCatalog.templates[0], setup: "Choose a folder" };
+    const workspace = createAutomationsWorkspace({ root, documentRoot: document,
+      actions: { snapshot: () => ({ ...snapshot, templateCatalog: { templates: [starter] } }), createTemplate } });
+    root.querySelector('[data-automation-library-tab="templates"]')!.dispatch("click");
+    const notes = root.querySelector(".automation-template-notes")!;
+    notes.querySelector("summary")!.dispatch("click");
+    notes.setAttribute("open", "");
+    expect(createTemplate).not.toHaveBeenCalled();
+    workspace.render({ ...snapshot, templateCatalog: { templates: [{ ...starter, id: "new" }, starter] } });
+    const refreshed = root.querySelectorAll(".automation-template-notes");
+    expect(refreshed.map((note) => note.open)).toEqual([false, true]);
+    expect(refreshed[1]!.closest("[data-disclosure-id]")?.dataset.disclosureId).toBe("template-starter");
+  });
+
   test("uses the existing template action and keeps draft navigation in Studio", async () => {
     const { document, root, snapshot } = fixture();
     const createTemplate = vi.fn(async () => true);
@@ -60,6 +120,8 @@ describe("ABot Studio library tabs", () => {
       draft: { revision: 1, definition: { schemaVersion: 1, automationId: "one", revision: 1,
         title: "Review", objective: "", inputs: {}, trigger: { kind: "manual" }, limits: {},
         body: { kind: "sequence", id: "sequence", children: [] } } } });
+    expect(root.querySelector(".view-tabs-bar")!.hidden).toBe(true);
+    expect(root.querySelector(".automation-library-actions")).toBeNull();
     expect(root.querySelector('[data-automation-library-tab="studio"]')!.attributes.get("aria-selected")).toBe("true");
     expect(root.querySelector('[data-automation-library-panel="studio"]')!.hidden).toBe(false);
   });
@@ -70,10 +132,10 @@ describe("ABot Studio library tabs", () => {
     const openRoute = vi.fn(async () => true);
     createAutomationsWorkspace({ root, documentRoot: document,
       actions: { snapshot: () => snapshot, openRoute }, confirmDiscard });
-    const name = root.querySelector('[data-automation-definition-form]')!.querySelector('[name="title"]')!;
+    const name = openTitleSettings(root);
     name.value = "Unsaved title";
     name.dispatch("input");
-    root.querySelector('[data-automation-library-tab="templates"]')!.dispatch("click");
+    browseTemplatesFromEditor(root);
     await Promise.resolve();
     expect(confirmDiscard).toHaveBeenCalledOnce();
     expect(openRoute).not.toHaveBeenCalled();
@@ -88,10 +150,10 @@ describe("ABot Studio library tabs", () => {
     const workspace = createAutomationsWorkspace({ root, documentRoot: document,
       actions: { snapshot: () => snapshot, openRoute },
       confirmDiscard: () => new Promise<boolean>((resolve) => { approve = resolve; }) });
-    const name = root.querySelector('[data-automation-definition-form]')!.querySelector('[name="title"]')!;
+    const name = openTitleSettings(root);
     name.value = "Unsaved title";
     name.dispatch("input");
-    root.querySelector('[data-automation-library-tab="templates"]')!.dispatch("click");
+    browseTemplatesFromEditor(root);
     expect(openRoute).not.toHaveBeenCalled();
     expect(workspace.isDirty()).toBe(true);
     if (outcome === "edit") { name.value = "Newer title"; name.dispatch("input"); }
@@ -108,7 +170,7 @@ describe("ABot Studio library tabs", () => {
     const { document, root, snapshot } = fixture("one");
     const workspace = createAutomationsWorkspace({ root, documentRoot: document,
       actions: { snapshot: () => snapshot }, confirmDiscard: () => true });
-    const name = root.querySelector('[data-automation-definition-form]')!.querySelector('[name="title"]')!;
+    const name = openTitleSettings(root);
     name.value = "Unsaved title"; name.dispatch("input");
     const commit = await workspace.prepareLeave();
     expect(typeof commit).toBe("function");

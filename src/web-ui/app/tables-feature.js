@@ -9,7 +9,8 @@ export function createTablesFeature({ dom, client, shell, getEnvironmentId,
   mountTablesWorkspace(dom, documentRoot);
   let view;
   const controller = createTablesController({
-    client, getEnvironmentId, confirm: confirmDialog, render: (snapshot, partial) => view?.render(snapshot, partial),
+    client, getEnvironmentId, confirm: confirmDialog, loadPersonalization: true,
+    render: (snapshot, partial) => view?.render(snapshot, partial),
   });
   view = createTablesWorkspace({ root: dom.tablesRoot, actions: controller });
   view.render(controller.snapshot());

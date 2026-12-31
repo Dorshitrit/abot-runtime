@@ -79,7 +79,7 @@ describe("runtime setup wizard", () => {
         provider: "openai",
         model: "gpt-test",
         apiKey: "synthetic-secret",
-        contextWindowTokens: 32768,
+        contextWindowTokens: 256000,
         reasoningSummary: null,
         deferActivation: true,
       },
@@ -87,7 +87,7 @@ describe("runtime setup wizard", () => {
     expect(harness.fields["api-key"].value).toBe("");
     pending.resolve({ setup: setupSnapshot, activation: { status: "ready" } });
     await vi.waitFor(() =>
-      expect(harness.container.innerHTML).toContain("Add embedding"),
+      expect(harness.container.innerHTML).toContain("Set up long-term memory"),
     );
     expect(harness.container.innerHTML).not.toContain("synthetic-secret");
     await harness.skipToReview();
@@ -116,7 +116,7 @@ describe("runtime setup wizard", () => {
     expect(harness.submissions[0]).toEqual({
       provider: "openai",
       model: "gpt-test",
-      contextWindowTokens: 32768,
+      contextWindowTokens: 256000,
       reasoningSummary: null,
       deferActivation: true,
     });
@@ -127,6 +127,7 @@ describe("runtime setup wizard", () => {
     await harness.open();
     harness.changeProvider("ollama");
     harness.submit();
+    harness.chooseRoute("execution-agent-v1");
     expect(harness.container.innerHTML).not.toContain('type="password"');
     harness.inputModel("gemma3:4b");
     harness.inputBaseUrl("http://localhost:11434/api/tags");
@@ -138,6 +139,7 @@ describe("runtime setup wizard", () => {
     await vi.waitFor(() => expect(harness.submissions).toHaveLength(1));
     expect(harness.submissions[0]).toEqual({
       provider: "ollama",
+      executionPolicy: "execution-agent-v1",
       model: "gemma3:4b",
       baseUrl: "http://localhost:11434",
       contextWindowTokens: 32768,
@@ -170,10 +172,11 @@ describe("runtime setup wizard", () => {
     await harness.open();
     harness.changeProvider("ollama");
     harness.submit();
+    harness.chooseRoute("execution-agent-v1");
     harness.inputModel("gemma3:4b");
     harness.submit();
     await harness.ready();
-    expect(harness.container.innerHTML).toContain("Add embedding");
+    expect(harness.container.innerHTML).toContain("Set up long-term memory");
     expect(harness.container.innerHTML).not.toContain("Start chatting");
     expect(harness.applySetup).not.toHaveBeenCalled();
     await harness.skipToReview();
@@ -269,6 +272,7 @@ describe("runtime setup wizard", () => {
     harness.guide.bind({ onCheckAgain });
     harness.changeProvider("ollama");
     harness.submit();
+    harness.chooseRoute("execution-agent-v1");
     harness.inputModel("gemma3:4b");
     harness.inputBaseUrl("http://ollama-server:11434");
     harness.submit();
@@ -298,7 +302,7 @@ describe("runtime setup wizard", () => {
       onFirstModelReady, loadSetup: async () => ({ setup: saved }),
     });
     await harness.open();
-    expect(harness.container.innerHTML).toContain("Add embedding");
+    expect(harness.container.innerHTML).toContain("Set up long-term memory");
     await harness.skipToReview();
     expect(harness.container.innerHTML).toContain("saved-model");
     const finished = vi.fn();

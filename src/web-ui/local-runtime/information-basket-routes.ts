@@ -1,3 +1,4 @@
+import type { EmbeddingProfileUsage } from "./embedding-profile-usage.js";
 import { isBasketMatchMode } from "../../runtime/information-basket/snapshot-validation.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { InformationBasketManagement } from "../../runtime/local-host/client-information-basket.js";
@@ -19,9 +20,10 @@ type BasketManagementRequest = Readonly<{
 
 /** Web-only management: source registration is an explicit exact-path read grant. */
 export class InformationBasketRoutes {
-  constructor(private readonly resolveService: (
-    environmentId: string,
-  ) => InformationBasketManagement | undefined) {}
+  constructor(
+    private readonly resolveService: (environmentId: string) => InformationBasketManagement | undefined,
+    private readonly usage?: EmbeddingProfileUsage,
+  ) {}
 
   async handle(input: BasketManagementRequest): Promise<boolean> {
     const { segments, method, response } = input;
@@ -39,7 +41,7 @@ export class InformationBasketRoutes {
     try {
       const service = this.resolveService(input.environmentId);
       if (!service) throw new InformationBasketError("basket_service_unavailable", undefined, 503);
-      const data = await dispatchBasketManagement(service, action, input);
+      const data = await dispatchBasketManagement(service, action, input, this.usage);
       sendJson(response, method === "POST" && action === "collection" ? 201 : 200, { ok: true, ...data });
     } catch (error) {
       sendBasketManagementError(response, error);
@@ -76,6 +78,7 @@ async function dispatchBasketManagement(
   service: InformationBasketManagement,
   action: BasketRouteAction,
   input: BasketManagementRequest,
+  usage?: EmbeddingProfileUsage,
 ) {
   if (action === "browse") return service.browseFiles({
     path: input.url.searchParams.get("path") ?? undefined,
@@ -96,13 +99,15 @@ async function dispatchBasketManagement(
     if (typeof body.enabled !== "boolean") throw new InformationBasketError("basket_settings_invalid");
     if (body.embeddingProfileId !== null && typeof body.embeddingProfileId !== "string")
       throw new InformationBasketError("basket_profile_invalid");
-    return service.updateSettings({
+    const settings = {
       expectedRevision: readExpectedBasketRevision(body.expectedRevision),
       enabled: body.enabled,
       ...(body.matchMode === undefined ? {} : { matchMode: body.matchMode }),
       ...(body.indexChatUploads === undefined ? {} : { indexChatUploads: body.indexChatUploads }),
       embeddingProfileId: body.embeddingProfileId,
-    });
+    };
+    if (!usage) return service.updateSettings(settings);
+    return usage.updateResources(settings.embeddingProfileId, () => service.updateSettings(settings));
   }
   if (action === "relink") {
     const body = requireBasketBody(input.body, ["expectedRevision", "path"]);

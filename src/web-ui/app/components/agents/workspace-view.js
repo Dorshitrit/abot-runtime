@@ -25,11 +25,14 @@ export function createAgentsWorkspaceView({ root, viewport = window, documentRoo
   const barRoot = root.querySelector("[data-agents-bar]");
   const query = selector => currentChat?.querySelector(selector) || root.querySelector(selector) || barRoot.querySelector(selector);
   const dashboard = root.closest(".home-workspace-content");
+  const homeSibling = root.nextElementSibling;
   const windows = new Map();
   let serial = 0;
   const bar = createAgentHomeBar({ root: barRoot, viewport, documentRoot });
   const windowLayer = query(".agents-window-layer");
-  const placement = createConversationWindows({ root, layer: windowLayer, windows, viewport, anchorFor: bar.anchorFor });
+  const placement = createConversationWindows({
+    root, layer: windowLayer, windows, viewport, anchorFor: bar.anchorFor, onExpansionChange: onAttendanceChange,
+  });
   const backdrop = query("[data-agent-backdrop]");
   const wizard = query("[data-agents-wizard]");
   let chat = query("[data-agents-chat]");
@@ -140,6 +143,7 @@ export function createAgentsWorkspaceView({ root, viewport = window, documentRoo
     if (selected === id) { selected = ""; adopt(emptyContext); }
     bar.setOpen(windows.keys());
     placement.layout();
+    if (entry.expanded) onAttendanceChange();
   }
   function resetWindows() {
     for (const id of [...windows.keys()]) closeWindow(id);
@@ -161,7 +165,8 @@ export function createAgentsWorkspaceView({ root, viewport = window, documentRoo
       return;
     }
     // The composer is shared with Chat. Only block its Home host, never the form itself.
-    for (const branch of [root, dashboard]) {
+    const branches = root.hasAttribute("data-agent-overlay") ? [root] : [root, dashboard];
+    for (const branch of branches) {
       for (const sibling of branch.parentElement.children) {
         if (sibling !== branch && !sibling.inert) {
           blockedSiblings.add(sibling);
@@ -169,6 +174,17 @@ export function createAgentsWorkspaceView({ root, viewport = window, documentRoo
         }
       }
     }
+  }
+  function setOverlayHost(host) {
+    if (Boolean(host) === root.hasAttribute("data-agent-overlay")) return false;
+    // Keep form state and event listeners, but never leave the previous workspace inert.
+    blockDashboard(false);
+    root.toggleAttribute("data-agent-overlay", Boolean(host));
+    if (host) host.append(root);
+    else dashboard.insertBefore(root, homeSibling);
+    syncDialogInert();
+    placement.layout();
+    return true;
   }
   function syncDialogInert() {
     const migrationOpen = !query("[data-agents-migration]").hidden;
@@ -243,7 +259,8 @@ export function createAgentsWorkspaceView({ root, viewport = window, documentRoo
   const api = {
     root, dashboard, query, renderCatalog, renderDetail, turnSessionPage, select: activateWindow, closeManage, isAttended,
     barRoot, refreshBar() { bar.renderCatalog(catalog); placement.layout(); }, dismissBar: bar.dismiss,
-    closeWindow, resetWindows, raiseWindow: raise,
+    closeWindow, resetWindows, raiseWindow: raise, setOverlayHost,
+    hasExpandedWindow: () => [...windows.values()].some(entry => entry.expanded),
     forWindow(id) {
       const invoke = (name, ...args) => withWindow(id, () => api[name](...args));
       return Object.fromEntries(['query','renderDetail','draft','busy','error','recovered','isAttentionVisible','focusComposer'].map(name=>[name,(...args)=>invoke(name,...args)]));

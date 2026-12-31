@@ -1,5 +1,5 @@
 import { basketStatusGroup } from "../../lib/information-basket-presentation.js";
-import { basketIcon } from "./icons.js";
+import { workspaceIcon } from "../workspace-icon.js";
 
 const STATUS_FILTERS = [
   ["all", "All sources"], ["ready", "Ready"],
@@ -9,8 +9,8 @@ const STATUS_FILTERS = [
 /** Search and status projections share the workspace controller's existing state. */
 export function createBasketLibraryControls({ root, actions }) {
   root.innerHTML = `<div class="basket-status-filters" role="group" aria-label="Filter by indexing status">${STATUS_FILTERS.map(([value, label]) =>
-    `<button type="button" class="basket-filter basket-filter-${value}" data-basket-filter="${value}" aria-pressed="false"><span>${label}</span><span class="basket-filter-count" data-basket-filter-count="${value}">0</span></button>`).join("")}</div>
-    <label class="basket-search">${basketIcon("search")}<input type="search" data-basket-search aria-label="Search sources" placeholder="Search sources…"></label>`;
+    `<button type="button" class="basket-filter" data-basket-filter="${value}" aria-pressed="false"><span>${label}</span><span class="basket-filter-count" data-basket-filter-count="${value}">0</span></button>`).join("")}</div>
+    <label class="workspace-search">${workspaceIcon("search")}<input type="search" data-basket-search aria-label="Search sources" placeholder="Search sources"></label>`;
   const search = root.querySelector("[data-basket-search]");
   const buttons = Array.from(root.querySelectorAll("[data-basket-filter]"));
   search.addEventListener("input", (event) => actions.setQuery(event.target.value));

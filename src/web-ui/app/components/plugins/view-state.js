@@ -1,16 +1,32 @@
-/** Card view, keyboard position and list scroll survive configuration refreshes. */
+/** The selected plugin, keyboard position and scroll survive refreshes. */
 export function createPluginViewState() {
-  const openPluginIds = new Set();
+  let selectedPluginId = null;
+  let showDetails = false;
   const toolScrollPositions = new Map();
   let focusedControl = null;
   let scrollPosition = null;
+
+  function selectPlugin(pluginId) {
+    selectedPluginId = pluginId;
+    showDetails = true;
+  }
+
+  function selection(plugins) {
+    if (!plugins?.length) return {};
+    if (!plugins.some((plugin) => plugin.id === selectedPluginId)) {
+      selectedPluginId = plugins[0].id;
+      showDetails = false;
+    }
+    return { selectedPluginId, showDetails };
+  }
 
   function controlIdentity(element) {
     if (!element?.dataset) return null;
     if (element.dataset.pluginCapabilityToggle) {
       return { kind: "capability", pluginId: element.dataset.pluginParent, capabilityId: element.dataset.pluginCapabilityToggle };
     }
-    if (element.dataset.pluginTab) return { kind: "tab", pluginId: element.dataset.pluginTab };
+    if (element.dataset.viewControl) return { kind: "tab", pluginId: element.dataset.viewControl };
+    if (element.dataset.pluginConfigure) return { kind: "settings", pluginId: element.dataset.pluginConfigure };
     if (Object.hasOwn(element.dataset, "pluginCheckUpdates")) return { kind: "updates" };
     if (element.dataset.pluginReviewUpdate) return { kind: "review", pluginId: element.dataset.pluginReviewUpdate };
     if (element.dataset.pluginRemove) return { kind: "remove", pluginId: element.dataset.pluginRemove };
@@ -30,7 +46,6 @@ export function createPluginViewState() {
   function captureToolScroll(root) {
     for (const list of root.querySelectorAll("[data-plugin-tools-scroll]")) {
       const pluginId = list.dataset.pluginToolsScroll;
-      if (!openPluginIds.has(pluginId)) continue;
       toolScrollPositions.set(pluginId, list.scrollTop);
     }
   }
@@ -68,18 +83,22 @@ export function createPluginViewState() {
     }
   }
 
-  function isCardNavigationFocus() {
+  function isPluginNavigationFocus() {
     return ["open", "back"].includes(focusedControl?.kind);
   }
 
   function restore(root, busy) {
     restoreToolScroll(root);
     if (!focusedControl) return;
-    if (busy && !isCardNavigationFocus()) return;
-    const controls = root.querySelectorAll("[data-plugin-tab], [data-plugin-check-updates], [data-plugin-review-update], [data-plugin-remove], [data-plugin-toggle], [data-plugin-capability-toggle], [data-plugin-tools-open], [data-plugin-tools-back], [data-plugin-refresh]");
+    if (busy && !isPluginNavigationFocus()) return;
+    const controls = root.querySelectorAll("[data-view-control], [data-plugin-configure], [data-plugin-check-updates], [data-plugin-review-update], [data-plugin-remove], [data-plugin-toggle], [data-plugin-capability-toggle], [data-plugin-tools-open], [data-plugin-tools-back], [data-plugin-refresh]");
     let target = [...controls].find((element) => matchesIdentity(element, focusedControl));
     if (target?.disabled) {
       target = [...controls].find((element) => element.dataset.pluginToolsBack === focusedControl.pluginId);
+    }
+    // The back button only participates in the single-column layout.
+    if (target?.dataset.pluginToolsBack && target.getClientRects?.().length === 0) {
+      target = [...controls].find((element) => element.dataset.pluginToolsOpen === focusedControl.pluginId);
     }
     if (!target || target.closest?.("[inert]")) return;
     if (target.closest?.("[hidden]")) return;
@@ -90,38 +109,43 @@ export function createPluginViewState() {
     scrollPosition = null;
   }
 
-  function changeCardView(root, pluginId, open, onViewChange) {
+  function navigate(root, pluginId, open, onViewChange) {
     capture(root);
     rememberScroll(root);
-    if (open) openPluginIds.add(pluginId);
-    else openPluginIds.delete(pluginId);
+    selectedPluginId = pluginId;
+    showDetails = open;
     focusedControl = { kind: open ? "back" : "open", pluginId };
     onViewChange();
+    const target = root.ownerDocument?.activeElement;
+    if (target?.dataset?.pluginToolsBack === pluginId || target?.dataset?.pluginToolsOpen === pluginId) {
+      target.scrollIntoView?.({ block: "nearest" });
+    }
   }
 
   function bind(root, onViewChange) {
     for (const button of root.querySelectorAll("[data-plugin-tools-open]")) {
-      button.addEventListener("click", () => changeCardView(root, button.dataset.pluginToolsOpen, true, onViewChange));
+      button.addEventListener("click", () => navigate(root, button.dataset.pluginToolsOpen, true, onViewChange));
     }
     for (const button of root.querySelectorAll("[data-plugin-tools-back]")) {
-      button.addEventListener("click", () => changeCardView(root, button.dataset.pluginToolsBack, false, onViewChange));
+      button.addEventListener("click", () => navigate(root, button.dataset.pluginToolsBack, false, onViewChange));
     }
     for (const panel of root.querySelectorAll("[data-plugin-tools-panel]")) {
       panel.addEventListener("keydown", (event) => {
         if (event.key !== "Escape") return;
         event.preventDefault();
         event.stopPropagation();
-        changeCardView(root, panel.dataset.pluginToolsPanel, false, onViewChange);
+        navigate(root, panel.dataset.pluginToolsPanel, false, onViewChange);
       });
     }
   }
 
   function reset() {
-    openPluginIds.clear();
+    selectedPluginId = null;
+    showDetails = false;
     toolScrollPositions.clear();
     focusedControl = null;
     scrollPosition = null;
   }
 
-  return { bind, capture, openPluginIds, reset, restore };
+  return { bind, capture, reset, restore, selection, selectPlugin };
 }

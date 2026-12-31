@@ -38,6 +38,7 @@ import { projectDecisionToolOffer } from "./decision-tool-offer.js";
 import { resolveExecutionDecisionContextBudget } from "./capability-result-budget.js";
 import { resolveExecutionDecisionRepairFormat } from "./decision-repair-format.js";
 import { loadExecutionDecisionGuidance } from "./decision-guidance.js";
+import { EXECUTION_REASONING_RETRY_INSTRUCTION } from "./prompt.js";
 import { parseExecutionAgentDecisionOutput } from "./parser.js";
 import { parseStableExecutionAgentDecisionOutput } from "./stable-decision-wire.js";
 import { refineExecutionCapabilityInvocations } from "./refinement.js";
@@ -120,6 +121,7 @@ export async function runExecutionAgentDecision(
     modelStep: input.modelStep,
     format: input.format,
     messages: input.messages,
+    reasoningRetryInstruction: EXECUTION_REASONING_RETRY_INSTRUCTION,
     ...(input.stableDecisionWire ? {
       createInvocationTailMessages: () => [captureModelInvocationTimeMessage(request.temporalContext?.timeZone)],
     } : {}),

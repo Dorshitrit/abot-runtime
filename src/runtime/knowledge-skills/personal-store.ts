@@ -20,6 +20,7 @@ export function createRuntimeKnowledgeSkillStore(
     personalSkills: personal.service,
     builtinSkills: builtin.service,
     getRequestExcludedSkillIds: rootContractId => system.getRequestExcludedSkillIds?.(rootContractId) ?? [],
+    getDiscoveryName: skillId => system.getDiscoveryName?.(skillId),
     getDiscoveryRequirements: skillId => system.getDiscoveryRequirements?.(skillId),
     list() {
       const disabled = builtin.disabledIds();

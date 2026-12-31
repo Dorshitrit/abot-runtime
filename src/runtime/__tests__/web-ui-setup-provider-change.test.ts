@@ -16,11 +16,17 @@ describe("onboarding provider changes", () => {
       await harness.open();
       harness.changeProvider(before);
       harness.submit();
+      if (before === "ollama") {
+        harness.chooseRoute("execution-agent-v1");
+      }
       harness.inputModel(model);
       harness.inputContextWindow("65536");
       harness.click("back");
       harness.changeProvider(after);
       harness.submit();
+      if (after === "ollama") {
+        harness.chooseRoute("supervisor-worker-v1");
+      }
       expect(harness.fields["model-id"].value).toBe("");
       expect(harness.fields["context-window"].value).toBe("65536");
       expect(harness.container.innerHTML.includes('type="password"')).toBe(
@@ -51,6 +57,7 @@ describe("onboarding provider changes", () => {
     await harness.open();
     harness.changeProvider("ollama");
     harness.submit();
+    harness.chooseRoute("supervisor-worker-v1");
     harness.inputModel("gemma4:e4b-it-q4_K_M");
     harness.inputBaseUrl("http://192.0.2.10:11434");
     harness.click("back");

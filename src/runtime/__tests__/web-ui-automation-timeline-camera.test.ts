@@ -46,8 +46,8 @@ function cameraFixture() {
   root.innerHTML = renderAutomationTimeline(nestedDefinition(), { editable: true });
   const viewport = root.querySelector("[data-camera-viewport]")! as FakeElement & { scrollLeft: number };
   const scene = root.querySelector("[data-camera-scene]")!;
-  Object.assign(viewport, { clientWidth: 600, clientHeight: 500, scrollLeft: 0,
-    getBoundingClientRect: () => ({ left: 0, top: 0, width: 600, height: 500 }) });
+  Object.assign(viewport, { clientWidth: 360, clientHeight: 500, scrollLeft: 0,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 360, height: 500 }) });
   const camera = createAutomationTimelineCamera(root);
   camera.restore();
   return { document, root, viewport, scene, camera };
@@ -62,11 +62,13 @@ describe("ABot Studio timeline camera", () => {
     expect(markup).not.toContain('title="Wheel:');
     expect(markup).toContain('data-automation-node="deep-one"');
     expect(markup).toContain('data-insert-parent="inner-one"');
-    expect(markup).toContain('data-scene-min-width="1236"');
-    expect(markup).toContain('grid-template-columns:924px 300px');
-    expect(markup).toContain('grid-template-columns:612px 300px');
+    expect(markup).toContain('data-scene-min-width="488"');
+    expect(markup).toContain('grid-template-columns:minmax(0,3fr) minmax(0,1fr)');
+    expect(markup).toContain('grid-template-columns:minmax(0,2fr) minmax(0,1fr)');
     expect(markup).toContain("Use the mouse wheel or plus and minus keys to zoom");
-    expect(markup).not.toContain("data-camera-zoom-out");
+    expect(markup).toContain('data-camera-key="-"');
+    expect(markup).toContain('data-camera-key="0"');
+    expect(markup).toContain('data-camera-key="+"');
     expect(markup).not.toContain("data-zoom-parallel");
   });
 
@@ -78,7 +80,7 @@ describe("ABot Studio timeline camera", () => {
     const nextZoom = wheelZoomLevel(1, -120);
     expect(viewport.scrollLeft).toBeCloseTo(400 * nextZoom - 300);
     expect(viewport.scrollTop).toBeCloseTo(350 * nextZoom - 200);
-    expect(scene.attributes.get("style")).toContain("width:1236px;zoom:");
+    expect(scene.attributes.get("style")).toContain("width:488px;zoom:");
     expect(root.querySelector("[data-camera-level]")?.textContent).toBe(`${Math.round(nextZoom * 100)}%`);
     expect(wheelZoomLevel(1, -10000)).toBeCloseTo(Math.exp(0.09));
     expect(wheelZoomLevel(1, 10000, 2, 500)).toBeCloseTo(Math.exp(-0.09));
@@ -90,29 +92,46 @@ describe("ABot Studio timeline camera", () => {
     expect(viewport.scrollLeft).toBe(0);
   });
 
-  test("locks zoom while a step editor is open and restores controls after closing", () => {
+  test("allows zoom and reset while a step is selected in the separate panel", () => {
     const { document, root, scene, camera } = cameraFixture();
-    const inspectorFrame = document.createElement("div");
-    inspectorFrame.className = "automation-inline-inspector-frame";
-    scene.append(inspectorFrame);
-    expect(camera.wheel({ deltaY: -120, deltaMode: 0, clientX: 300, clientY: 200 })).toBe(false);
-    expect(camera.keyboard({ key: "+" })).toBe(false);
-    expect(camera.wheel({ deltaY: 120, deltaMode: 0, clientX: 300, clientY: 200 })).toBe(false);
-    expect(camera.keyboard({ key: "-" })).toBe(false);
-    expect(camera.keyboard({ key: "0" })).toBe(false);
-    expect(root.querySelector("[data-camera-level]")?.textContent).toBe("100%");
-    expect(camera.keyboard({ key: "=" })).toBe(false);
-    inspectorFrame.remove();
+    const panel = document.createElement("aside");
+    panel.setAttribute("id", "studio-step-panel");
+    root.append(panel);
     expect(camera.keyboard({ key: "+" })).toBe(true);
     expect(root.querySelector("[data-camera-level]")?.textContent).toBe("120%");
-    scene.append(inspectorFrame);
-    expect(camera.wheel({ deltaY: 120, deltaMode: 0, clientX: 300, clientY: 200 })).toBe(false);
-    expect(camera.keyboard({ key: "-" })).toBe(false);
-    expect(camera.keyboard({ key: "0" })).toBe(false);
-    expect(root.querySelector("[data-camera-level]")?.textContent).toBe("120%");
-    inspectorFrame.remove();
+    expect(camera.wheel({ deltaY: -120, deltaMode: 0, clientX: 300, clientY: 200 })).toBe(true);
+    expect(camera.keyboard({ key: "-" })).toBe(true);
+    expect(camera.wheel({ deltaY: 120, deltaMode: 0, clientX: 300, clientY: 200 })).toBe(true);
+    expect(camera.keyboard({ key: "=" })).toBe(true);
     expect(camera.keyboard({ key: "0" })).toBe(true);
     expect(root.querySelector("[data-camera-level]")?.textContent).toBe("100%");
+    expect(scene.contains(panel)).toBe(false);
+    expect(panel.hasAttribute("style")).toBe(false);
+  });
+
+  test("fits a pair of branches at phone width, with a settings shortcut only while editable", () => {
+    const outer = nestedDefinition().body.children[0];
+    const pair = { ...outer, branches: outer.branches.map((branch) => ({
+      ...branch, children: [step(branch.id + "-agent")],
+    })) };
+    const graph = { trigger: { kind: "schedule", schedule: { kind: "daily", at: "08:30" } },
+      body: { kind: "sequence", id: "root", children: [pair] } };
+    const root = fakeDocument().createElement("section");
+    root.innerHTML = renderAutomationTimeline(graph, { editable: true,
+      catalog: { models: [{ id: "local", label: "Local model" }] } });
+    const viewport = root.querySelector("[data-camera-viewport]")! as FakeElement & { scrollLeft: number };
+    Object.assign(viewport, { clientWidth: 290, clientHeight: 500 });
+    createAutomationTimelineCamera(root).restore();
+    expect(viewport.scrollLeft).toBe(0);
+    expect(root.querySelector('[data-action="show-settings"]')!.textContent).toContain("Daily at 08:30");
+    expect(root.querySelector('[data-automation-node="outer-one-agent"]')!.textContent).toContain("Local model");
+    expect(root.querySelector("[data-camera-scene]")!.attributes.get("style")).toContain("clamp(236px,100%,800px)");
+    const frozen = renderAutomationTimeline(graph, { run: { nodes: [] } });
+    expect(frozen).toContain("Daily at 08:30");
+    expect(frozen).not.toContain('data-action="show-settings"');
+    expect(frozen).not.toContain("data-camera-key");
+    expect(frozen).not.toContain("data-insert-parent");
+    expect(frozen).not.toContain("draggable");
   });
 
   test("pans from empty background but leaves nodes, drop targets, and forms interactive", () => {
@@ -122,22 +141,22 @@ describe("ABot Studio timeline camera", () => {
     const form = document.createElement("form");
     const input = document.createElement("input");
     const inspectorFrame = document.createElement("div");
-    inspectorFrame.className = "automation-inline-inspector-frame";
+    inspectorFrame.setAttribute("id", "studio-step-panel");
     const inspectorWhitespace = document.createElement("div");
     inspectorFrame.append(inspectorWhitespace);
     form.append(input);
     scene.append(form);
-    scene.append(inspectorFrame);
+    root.append(inspectorFrame);
     expect(canPanFromCanvasTarget(node)).toBe(false);
     expect(canPanFromCanvasTarget(connector)).toBe(false);
     expect(canPanFromCanvasTarget(input)).toBe(false);
-    expect(canPanFromCanvasTarget(inspectorWhitespace)).toBe(false);
+    expect(camera.startPan({ target: inspectorWhitespace, pointerId: 1, button: 0, clientX: 200, clientY: 200 })).toBe(false);
     expect(camera.startPan({ target: node, pointerId: 1, button: 0, clientX: 200, clientY: 200 })).toBe(false);
-    viewport.scrollLeft = 300;
+    viewport.scrollLeft = 60;
     viewport.scrollTop = 200;
     expect(camera.startPan({ target: scene, pointerId: 2, button: 0, clientX: 200, clientY: 200 })).toBe(true);
     expect(camera.movePan({ pointerId: 2, clientX: 150, clientY: 170 })).toBe(true);
-    expect(viewport.scrollLeft).toBe(350);
+    expect(viewport.scrollLeft).toBe(110);
     expect(viewport.scrollTop).toBe(230);
     expect(camera.endPan({ pointerId: 2 })).toBe(true);
     expect(viewport.hasAttribute("data-panning")).toBe(false);
@@ -148,59 +167,89 @@ describe("ABot Studio timeline camera", () => {
     const inner = root.querySelector('[data-branches-for="inner"]')! as FakeElement & {
       scrollLeft: number; scrollWidth: number; clientWidth: number;
     };
-    Object.assign(inner, { clientWidth: 612, scrollWidth: 612, clientHeight: 300,
+    Object.assign(inner, { clientWidth: 236, scrollWidth: 236, clientHeight: 300,
       scrollHeight: 300, scrollLeft: 0 });
     const middle = root.querySelector('[data-branches-for="middle"]')! as FakeElement & {
       scrollLeft: number; scrollWidth: number; clientWidth: number;
     };
-    Object.assign(middle, { clientWidth: 924, scrollWidth: 924, scrollLeft: 0 });
-    const background = inner.querySelector(".automation-branch-label")!;
-    expect(viewport.scrollLeft).toBe(318);
+    Object.assign(middle, { clientWidth: 362, scrollWidth: 362, scrollLeft: 0 });
+    const background = inner.querySelector(".automation-branch")!;
+    expect(viewport.scrollLeft).toBe(64);
     expect(camera.startPan({ target: background, pointerId: 4, button: 0, clientX: 180, clientY: 180 })).toBe(true);
     expect(camera.movePan({ pointerId: 4, clientX: 130, clientY: 160 })).toBe(true);
     expect(inner.scrollLeft).toBe(0);
     expect(middle.scrollLeft).toBe(0);
-    expect(viewport.scrollLeft).toBe(368);
+    expect(viewport.scrollLeft).toBe(114);
     expect(camera.endPan({ pointerId: 4 })).toBe(true);
     camera.capture();
     root.innerHTML = renderAutomationTimeline(nestedDefinition(), { editable: true });
     const restoredViewport = root.querySelector("[data-camera-viewport]")! as FakeElement & { scrollLeft: number };
-    Object.assign(restoredViewport, { clientWidth: 600, clientHeight: 500 });
+    Object.assign(restoredViewport, { clientWidth: 360, clientHeight: 500 });
     camera.restore();
-    expect(restoredViewport.scrollLeft).toBe(368);
+    expect(restoredViewport.scrollLeft).toBe(114);
+  });
+
+  test("retains pan while the mobile step panel or settings hide the diagram", () => {
+    const { viewport, camera } = cameraFixture();
+    viewport.scrollTop = 210;
+    viewport.scrollLeft = 80;
+    camera.capture();
+    Object.assign(viewport, { clientWidth: 0, scrollTop: 0, scrollLeft: 0 });
+    camera.restore();
+    camera.capture();
+    Object.assign(viewport, { clientWidth: 360 });
+    camera.restore();
+    expect(viewport.scrollTop).toBe(210);
+    expect(viewport.scrollLeft).toBe(80);
   });
 
   test("keeps the graph centered when a branch changes the scene width", () => {
     const { root, viewport, camera } = cameraFixture();
-    expect(viewport.scrollLeft).toBe(318);
+    expect(viewport.scrollLeft).toBe(64);
     camera.capture();
     const compact = { ...nestedDefinition(), body: { kind: "sequence", id: "root", children: [step("only-step")] } };
     root.innerHTML = renderAutomationTimeline(compact, { editable: true });
     const compactViewport = root.querySelector("[data-camera-viewport]")! as FakeElement & { scrollLeft: number };
-    Object.assign(compactViewport, { clientWidth: 600, clientHeight: 500 });
+    Object.assign(compactViewport, { clientWidth: 360, clientHeight: 500 });
     camera.restore();
     expect(compactViewport.scrollLeft).toBe(0);
   });
 
   test("reveals a selected card that is clipped at the canvas edge", () => {
     const { root, viewport, camera } = cameraFixture();
-    const item = root.querySelector('[data-graph-item="peer-one"]')! as FakeElement & {
+    const item = root.querySelector('[data-automation-node="peer-one"]')! as FakeElement & {
       getBoundingClientRect: () => { left: number; right: number; width: number };
     };
-    item.getBoundingClientRect = () => ({ left: 306, right: 606, width: 300 });
+    item.getBoundingClientRect = () => ({ left: 256, right: 366, width: 110 });
     const outer = root.querySelector('[data-branches-for="outer"]')! as FakeElement & {
       getBoundingClientRect: () => { left: number; right: number; width: number };
     };
-    Object.assign(outer, { clientWidth: 1236,
-      getBoundingClientRect: () => ({ left: -318, right: 918, width: 1236 }) });
+    Object.assign(outer, { clientWidth: 488,
+      getBoundingClientRect: () => ({ left: -64, right: 424, width: 488 }) });
     const middle = root.querySelector('[data-branches-for="middle"]')! as FakeElement & {
       getBoundingClientRect: () => { left: number; right: number; width: number };
     };
-    Object.assign(middle, { clientWidth: 924,
-      getBoundingClientRect: () => ({ left: -304, right: 620, width: 924 }) });
-    Object.assign(viewport, { getBoundingClientRect: () => ({ left: 0, right: 600, top: 0, width: 600, height: 500 }) });
+    Object.assign(middle, { clientWidth: 362,
+      getBoundingClientRect: () => ({ left: 16, right: 378, width: 362 }) });
+    Object.assign(viewport, { getBoundingClientRect: () => ({ left: 0, right: 360, top: 0, width: 360, height: 500 }) });
     camera.revealNode("peer-one");
-    expect(viewport.scrollLeft).toBe(332);
+    expect(viewport.scrollLeft).toBe(78);
+  });
+
+  test("keeps a visible step centered when its row extends beyond the zoomed viewport", () => {
+    const { root, viewport, camera } = cameraFixture();
+    Object.assign(viewport, { getBoundingClientRect: () => ({ left: 0, right: 360, width: 360 }) });
+    Object.assign(root.querySelector('[data-graph-item="outer-peer"]')!, {
+      getBoundingClientRect: () => ({ left: -64, right: 424, width: 488 }),
+    });
+    Object.assign(root.querySelector('[data-automation-node="outer-peer"]')!, {
+      getBoundingClientRect: () => ({ left: 63, right: 297, width: 234 }),
+    });
+    Object.assign(root.querySelector('[data-branches-for="outer"]')!, {
+      getBoundingClientRect: () => ({ left: -64, right: 424, width: 488 }),
+    });
+    camera.revealNode("outer-peer");
+    expect(viewport.scrollLeft).toBe(64);
   });
 
   test("opens a clicked step immediately at the user's zoom level", () => {
@@ -219,16 +268,25 @@ describe("ABot Studio timeline camera", () => {
     } };
     workspace = createAutomationsWorkspace({ root, documentRoot: document, actions,
       confirmDiscard: () => true });
+    const viewportBounds = { clientWidth: 360, clientHeight: 500,
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 360, height: 500 }) };
+    Object.assign(root.querySelector("[data-camera-viewport]")!, viewportBounds);
+    root.querySelector('[data-camera-key="+"]')!.dispatch("click");
     root.querySelector('[data-automation-node="deep-one"]')!.dispatch("click");
     expect(snapshot.selectedNodeId).toBe("deep-one");
-    expect(root.querySelector("#automation-step-settings")).not.toBeNull();
-    expect(root.querySelector("[data-camera-level]")?.textContent).toBe("100%");
-    const inspectorFrame = root.querySelector(".automation-inline-inspector-frame")!;
-    const inspectorContent = inspectorFrame.querySelector(".automation-inline-inspector-clip")!;
+    const inspectorContent = root.querySelector("#studio-step-panel")!;
+    expect(inspectorContent).not.toBeNull();
+    expect(root.querySelector("[data-camera-viewport]")!.contains(inspectorContent)).toBe(false);
+    expect(root.querySelector("[data-camera-level]")?.textContent).toBe("120%");
     const preventDefault = vi.fn();
     for (const handler of root.listeners.get("wheel") || [])
       handler({ target: inspectorContent, deltaY: -120, clientX: 100, clientY: 100, preventDefault });
     expect(preventDefault).not.toHaveBeenCalled();
+    Object.assign(root.querySelector("[data-camera-viewport]")!, viewportBounds);
+    root.querySelector('[data-camera-key="0"]')!.dispatch("click");
+    expect(root.querySelector("[data-camera-level]")?.textContent).toBe("100%");
+    root.querySelector('[data-camera-key="-"]')!.dispatch("click");
+    expect(root.querySelector("[data-camera-level]")?.textContent).toBe("83%");
   });
 
   test("blocks a third nested merge under the runtime depth limit", () => {

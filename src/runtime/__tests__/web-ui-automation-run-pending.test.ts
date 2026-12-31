@@ -40,5 +40,6 @@ test("manual start controls recover their usual labels and availability after se
     expect(button).not.toContain("aria-busy");
   }
   expect(buttons[0]).toContain("Run now");
+  expect(buttons[0]).toContain("Run v1");
   expect(buttons[1]).toContain("Run again");
 });

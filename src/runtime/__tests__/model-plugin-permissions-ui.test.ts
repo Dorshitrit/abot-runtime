@@ -134,12 +134,13 @@ function harness(
   return { configDashboard, saveFile, workspace };
 }
 
-describe("Supervisor access to Tables", () => {
+describe("Per-model access to Tables", () => {
   function controls(panel: ReturnType<typeof element>) {
     const root = new FakeElement("section", {} as ConstructorParameters<typeof FakeElement>[1]);
     root.innerHTML = panel.innerHTML;
     return {
-      route: root.querySelector('select[data-value-type="execution-policy"]')!,
+      agent: root.querySelector('input[value="execution-agent-v1"]')!,
+      supervisor: root.querySelector('input[value="supervisor-worker-v1"]')!,
       tables: root.querySelector('select[aria-describedby="configModelTablesHelp"]'),
     };
   }
@@ -161,7 +162,7 @@ describe("Supervisor access to Tables", () => {
     expect(configDashboard.innerHTML).toContain("Requires Agent access in Tables for this environment");
     expect(configDashboard.innerHTML).toContain("read, create, edit, delete and restore lists and tables without approval");
     expect(configDashboard.innerHTML).toMatch(/first decision.*whether active tables exist.*whether Agent Notes contain text/);
-    expect(configDashboard.innerHTML).toContain("Neither the Supervisor nor its Workers can read or edit Agent Notes");
+    expect(configDashboard.innerHTML).toContain("Neither the Supervisor Agent nor its workers can read or edit Agent Notes");
     expect(configDashboard.innerHTML).toContain("Data may go to cloud models.");
     tables!.value = "enabled";
     configDashboard.dispatch("change", tables);
@@ -199,13 +200,50 @@ describe("Supervisor access to Tables", () => {
     const current = controls(configDashboard);
     expect(current.tables?.querySelector("option[selected]")?.textContent).toBe(label);
     expect(workspace.hasUnsavedChanges()).toBe(false);
-    current.route.value = "execution-agent-v1";
-    configDashboard.dispatch("change", current.route);
-    expect(controls(configDashboard).tables).toBeNull();
+    configDashboard.dispatch("change", current.agent);
+    expect(controls(configDashboard).tables?.querySelector("option[selected]")?.textContent).toBe(label);
     configDashboard.dispatch("click", action("save-file", "alpha"));
     await vi.waitFor(() => expect(saveFile).toHaveBeenCalledTimes(1));
     expect(saveFile.mock.calls[0]![0].config).toMatchObject({
       execution: { policy: "execution-agent-v1", tables },
+    });
+  });
+
+  test.each([
+    { saved: undefined, initial: "On", changed: "disabled" },
+    { saved: "enabled", initial: "On", changed: "disabled" },
+    { saved: "disabled", initial: "Off", changed: "" },
+  ])("EA follows the environment by default and preserves $saved on reversal", async ({ saved, initial, changed }) => {
+    const policy = "execution-agent-v1";
+    const execution = { policy, ...(saved ? { tables: saved } : {}) };
+    const original = model("alpha", { execution, plugins: { deny: ["memory"] } });
+    const payload = dashboard([structuredClone(original), model("beta")]);
+    const { workspace, configDashboard, saveFile } = harness({ loadDashboard: async () => payload });
+    await workspace.load();
+    const tables = controls(configDashboard).tables!;
+    expect(tables.querySelector("option[selected]")?.textContent).toBe(initial);
+    expect(configDashboard.innerHTML).toContain("On follows Agent access in Tables for this environment");
+    expect(configDashboard.innerHTML).toContain("Off blocks Tables and Agent Notes");
+    expect(configDashboard.innerHTML).toMatch(/Agent Notes summary automatically.*when space allows.*details on demand.*edit notes/);
+    expect(configDashboard.innerHTML).not.toContain("whether Agent Notes contain text");
+    tables.value = changed;
+    configDashboard.dispatch("change", tables);
+    expect(workspace.hasUnsavedChanges()).toBe(true);
+    workspace.selectModel("beta");
+    expect(controls(configDashboard).tables?.querySelector("option[selected]")?.textContent).toBe("Off");
+    workspace.selectModel("alpha");
+    const draft = controls(configDashboard).tables!;
+    expect(draft.querySelector("option[selected]")?.value).toBe(changed);
+    draft.value = draft.querySelectorAll("option").find((item) => item.textContent === initial)!.value;
+    configDashboard.dispatch("change", draft);
+    expect(workspace.hasUnsavedChanges()).toBe(false);
+    draft.value = changed;
+    configDashboard.dispatch("change", draft);
+    configDashboard.dispatch("click", action("save-file", "alpha"));
+    await vi.waitFor(() => expect(saveFile).toHaveBeenCalledTimes(1));
+    expect(saveFile.mock.calls[0]![0]).toMatchObject({ kind: "model", id: "alpha" });
+    expect(saveFile.mock.calls[0]![0].config).toEqual({
+      ...original.config, execution: { policy, ...(changed ? { tables: changed } : {}) },
     });
   });
 
@@ -229,13 +267,14 @@ describe("Supervisor access to Tables", () => {
     const payload = dashboard([model("alpha", { execution: { tables: "enabled" } })]);
     const { workspace, configDashboard } = harness({ loadDashboard: async () => payload });
     await workspace.load();
-    const { route } = controls(configDashboard);
-    route.value = "execution-agent-v1";
-    configDashboard.dispatch("change", route);
+    const { agent, supervisor } = controls(configDashboard);
+    expect(supervisor.hasAttribute("checked")).toBe(true);
+    expect(agent.hasAttribute("checked")).toBe(false);
+    configDashboard.dispatch("change", agent);
     const ea = controls(configDashboard);
-    expect(ea.tables).toBeNull();
-    ea.route.value = "supervisor-worker-v1";
-    configDashboard.dispatch("change", ea.route);
+    expect(ea.tables?.querySelector("option[selected]")?.textContent).toBe("On");
+    expect(ea.agent.hasAttribute("checked")).toBe(true);
+    configDashboard.dispatch("change", ea.supervisor);
     expect(controls(configDashboard).tables?.querySelector("option[selected]")?.value).toBe("enabled");
     expect(workspace.hasUnsavedChanges()).toBe(false);
   });
@@ -245,7 +284,9 @@ describe("Supervisor access to Tables", () => {
     { execution: { tables: "enabled" }, selected: "On", locked: true, routeLocked: false },
     { execution: {}, selected: "Off", locked: true, routeLocked: true },
     { execution: { policy: "supervisor-worker-v1" }, selected: "On", locked: false, routeLocked: true },
-    { execution: { policy: "execution-agent-v1" }, selected: undefined, locked: undefined, routeLocked: true },
+    { execution: { policy: "execution-agent-v1" }, selected: "On", locked: false, routeLocked: true },
+    { execution: { policy: "execution-agent-v1", tables: "disabled" }, selected: "Off", locked: true, routeLocked: true },
+    { execution: { policy: "execution-agent-v1", tables: "enabled" }, selected: "On", locked: true, routeLocked: true },
   ])("respects inline execution overrides on a linked model $execution", async ({ execution, selected, locked, routeLocked }) => {
     const payload = dashboard([model("alpha", {
       execution: { tables: execution.tables === "enabled" ? "disabled" : "enabled" },
@@ -255,23 +296,28 @@ describe("Supervisor access to Tables", () => {
     });
     const { workspace, configDashboard } = harness({ loadDashboard: async () => payload });
     await workspace.load();
-    const { tables, route } = controls(configDashboard);
+    const { tables, agent, supervisor } = controls(configDashboard);
     expect(tables?.disabled).toBe(locked);
     expect(tables?.querySelector("option[selected]")?.textContent).toBe(selected);
-    expect(route.disabled).toBe(routeLocked);
+    expect(agent.disabled).toBe(routeLocked);
+    expect(supervisor.disabled).toBe(routeLocked);
     expect(workspace.hasUnsavedChanges()).toBe(false);
   });
 });
 
 describe("model plugin restrictions", () => {
-  test("starts collapsed and exposes granular switches with read-only broad rules", () => {
+  test("shows the plugin list directly with collapsible tools and read-only broad rules", () => {
     const html = renderModelPluginPermissions(
       model("alpha", {
         plugins: { deny: ["*", "memory", "filesystem.read_file"] },
       }),
       { ...catalog, error: "" },
     );
-    expect(html).toContain('data-model-plugin-section="alpha"');
+    const root = new FakeElement("section", {} as ConstructorParameters<typeof FakeElement>[1]);
+    root.innerHTML = html;
+    const list = root.querySelector(".model-plugin-list")!;
+    expect(list.closest("details")).toBeNull();
+    expect(list.querySelector('[data-config-action="model-plugin-enabled"]')!.closest("details")).toBeNull();
     expect(html).toContain('data-model-plugin-details="filesystem"');
     expect(html).toContain('data-capability-id="write_file"');
     expect(html).toContain('data-model-plugin-retained="alpha"');

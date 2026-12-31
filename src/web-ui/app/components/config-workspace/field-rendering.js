@@ -1,11 +1,8 @@
 import { malformedConfigRaw } from "./raw-config-repair.js";
 import { escapeAttribute, escapeHtml, textOf } from "../../lib/text-format.js";
-import { supervisorTablesAccessScope, tablesAccessScope } from "../tables/access.js";
-import {
-  isConfigObject,
-  MODEL_EXECUTION_ROUTES,
-  resolveModelExecutionRoute,
-} from "./config-model.js";
+import { executionAgentTablesAccessScope, supervisorTablesAccessScope, tablesAccessScope } from "../tables/access.js";
+import { isConfigObject } from "./config-model.js";
+import { modelExecutionField, modelRoutePresentation, renderRouteOptions } from "./model-route.js";
 
 export function createConfigFieldRendering({
   state,
@@ -66,24 +63,20 @@ export function createConfigFieldRendering({
     >${escapeHtml(value ?? "")}</textarea>`;
   }
 
-  function executionField(file, key) {
-    const profile = state.configDashboard?.files?.runtime?.config?.models?.profiles?.[file.id];
-    const inline = textOf(profile?.configRef).trim() && profile.execution;
-    // As in mergeModelProfileSources, an empty inline block resets both fields.
-    const overridden = isConfigObject(inline) &&
-      (Object.hasOwn(inline, key) || Object.keys(inline).length === 0);
-    return {
-      value: overridden ? inline[key] : file.config?.execution?.[key],
-      overridden,
-    };
-  }
-
-  function renderSupervisorTablesAccess(file) {
-    const { value, overridden } = executionField(file, "tables");
-    const enabled = value === "enabled";
-    // Reverting an unsaved opt-in must also restore an existing Execution Agent opt-out.
+  function renderModelTablesAccess(file, route) {
+    if (!route.supported) return "";
+    const { value, overridden } = modelExecutionField(state.configDashboard, file, "tables");
+    const isExecutionAgent = route.policy === "execution-agent-v1";
+    const enabled = isExecutionAgent ? value !== "disabled" : value === "enabled";
+    // Omitting this field follows the environment for EA and blocks SA. Preserve an
+    // explicit baseline when reverting a draft or switching back to the other route.
     const saved = state.baselinesByKey.get(configFileKey(file))?.execution?.tables;
-    const offValue = saved === "disabled" ? "disabled" : "";
+    const offValue = isExecutionAgent || saved === "disabled" ? "disabled" : "";
+    const onValue = !isExecutionAgent || saved === "enabled" ? "enabled" : "";
+    const scope = isExecutionAgent ? executionAgentTablesAccessScope : supervisorTablesAccessScope;
+    const help = isExecutionAgent
+      ? "On follows Agent access in Tables for this environment. Off blocks Tables and Agent Notes."
+      : "Requires Agent access in Tables for this environment.";
     return `
       <label>
         <span>Tables access</span>
@@ -97,66 +90,23 @@ export function createConfigFieldRendering({
           ${overridden ? "disabled" : ""}
         >
           <option value="${offValue}" ${enabled ? "" : "selected"}>Off</option>
-          <option value="enabled" ${enabled ? "selected" : ""}>On</option>
+          <option value="${onValue}" ${enabled ? "selected" : ""}>On</option>
         </select>
       </label>
       <div id="configModelTablesHelp" class="config-execution-route-copy">
-        <strong>Requires Agent access in Tables for this environment.</strong>
-        <p>${escapeHtml(tablesAccessScope)} ${escapeHtml(supervisorTablesAccessScope)}</p>
+        <strong>${escapeHtml(help)}</strong>
+        <p>${escapeHtml(tablesAccessScope)} ${escapeHtml(scope)}</p>
         ${overridden ? "<p>The Runtime profile controls this setting. Edit it in Raw JSON.</p>" : ""}
       </div>
     `;
   }
 
   function renderExecutionRoute(file) {
-    const path = ["execution", "policy"];
-    const { value, overridden } = executionField(file, "policy");
-    const route = resolveModelExecutionRoute(value);
-    const unsupportedOption = route.supported
-      ? ""
-      : `<option value="${escapeAttribute(route.policy)}" selected disabled>Unsupported · ${escapeHtml(
-          route.policy,
-        )}</option>`;
-    const options = Object.entries(MODEL_EXECUTION_ROUTES)
-      .map(
-        ([policy, presentation]) => `
-          <option value="${escapeAttribute(policy)}" ${
-            route.policy === policy ? "selected" : ""
-          }>${escapeHtml(presentation.label)}</option>
-        `,
-      )
-      .join("");
-    return `
-      <div class="config-execution-route" data-config-execution-route>
-        <label>
-          <span>Execution route</span>
-          <select
-            aria-describedby="configExecutionRouteDescription"
-            data-config-action="field"
-            data-kind="${escapeAttribute(file.kind)}"
-            data-id="${escapeAttribute(file.id)}"
-            data-path="${escapeAttribute(JSON.stringify(path))}"
-            data-value-type="execution-policy"
-            ${overridden ? "disabled" : ""}
-          >${unsupportedOption}${options}</select>
-        </label>
-        <div
-          id="configExecutionRouteDescription"
-          class="config-execution-route-copy"
-          data-config-execution-route-description
-          aria-live="polite"
-        >
-          <strong data-config-execution-route-label>${escapeHtml(
-            route.label,
-          )}</strong>
-          <p data-config-execution-route-copy>${escapeHtml(
-            route.description,
-          )}</p>
-          ${overridden ? "<p>The Runtime profile controls this route. Edit it in Raw JSON.</p>" : ""}
-        </div>
-        ${route.policy === "supervisor-worker-v1" ? renderSupervisorTablesAccess(file) : ""}
-      </div>
-    `;
+    const route = modelRoutePresentation(state.configDashboard, file);
+    return `<div class="config-execution-route" data-config-execution-route>
+      ${renderRouteOptions(file, route)}
+      ${renderModelTablesAccess(file, route)}
+    </div>`;
   }
 
   function countObjectKeys(value) {

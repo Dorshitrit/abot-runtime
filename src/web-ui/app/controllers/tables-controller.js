@@ -2,26 +2,15 @@ import {
   buildRowChange, buildStructureChange, createStructureDraft, droppedColumnCount, emptyTableEdits,
   patchTableCell, rejectedDraftCell, tableEditsPending, tableRequestId,
 } from "../lib/tables-drafts.js";
+import {
+  noteChange, notesEditor, noteTextDraft, preferenceDraft, preferencesOnlyDraft, readNotesPage, sharingDraft,
+} from "../lib/agent-notes-draft.js";
 
-function initialWorkspace() {
+function initialWorkspace(query) {
   return {
-    query: { kind: "catalog" }, page: null, hidden: new Set(), structure: null, edits: emptyTableEdits(),
+    query, page: null, hidden: new Set(), structure: null, edits: emptyTableEdits(),
     notesDraft: null, error: "", notice: "", loading: false, saving: false, pending: null,
   };
-}
-
-function notesEditor({ query, page, notesDraft }) {
-  if (query.kind !== "notes" || !page) return;
-  function field(key) {
-    const limit = page.limits[key];
-    const value = notesDraft?.[key] ?? page[key] ?? "";
-    // HTML maxlength counts UTF-16 units. The database counts Unicode code points.
-    const count = Array.from(value).length;
-    return { value, count, limit, tooLong: count > limit };
-  }
-  const notes = field("notes");
-  const details = field("details");
-  return { notes, details, tooLong: notes.tooLong || details.tooLong };
 }
 
 function mutationDestination(change, receipt, query) {
@@ -47,8 +36,11 @@ function confirmedChange(change, receipt) {
 }
 
 // Owns one environment-bound workspace. UI edits never modify the last confirmed result.
-export function createTablesController({ client, getEnvironmentId, render, confirm, newId = tableRequestId }) {
-  let state = initialWorkspace();
+export function createTablesController({
+  client, getEnvironmentId, render, confirm, newId = tableRequestId, initialQuery = { kind: "catalog" },
+  loadPersonalization = false,
+}) {
+  let state = initialWorkspace(initialQuery);
   let active = false;
   let generation = 0;
   let sequence = 0;
@@ -132,7 +124,10 @@ export function createTablesController({ client, getEnvironmentId, render, confi
       publish();
     }
     try {
-      const page = await client.queryTables(query, scope.environment);
+      const needsPersonalization = loadPersonalization && query.kind === "notes";
+      const page = needsPersonalization
+        ? await readNotesPage(client, query, scope.environment)
+        : await client.queryTables(query, scope.environment);
       if (!currentRead()) return;
       if (query.kind === "notes" && ![page.limits?.notes, page.limits?.details].every(n => Number.isSafeInteger(n) && n > 0)) {
         throw new Error("Agent Notes limits are unavailable. Reload and try again.");
@@ -167,7 +162,7 @@ export function createTablesController({ client, getEnvironmentId, render, confi
     if (state.environment === getEnvironmentId()) return;
     generation++;
     checking = false;
-    state = initialWorkspace();
+    state = initialWorkspace(initialQuery);
     state.environment = getEnvironmentId();
     publish();
     if (active) return read(state.query);
@@ -238,13 +233,9 @@ export function createTablesController({ client, getEnvironmentId, render, confi
     patchTableCell(state.edits, state.page?.rows ?? [], rowId, columnId, value);
     draftChanged(true);
   }
-  function editNotes(field, value) {
+  function updateNotes(change, ...args) {
     if (busy() || state.pending || state.query.kind !== "notes" || !state.page) return;
-    if (field !== "notes" && field !== "details") return;
-    const draft = state.notesDraft ?? { expectedRevision: state.page.revision };
-    if (value === (state.page[field] ?? "")) delete draft[field];
-    else draft[field] = value;
-    state.notesDraft = "notes" in draft || "details" in draft ? draft : null;
+    state.notesDraft = change(state, ...args);
     draftChanged(true);
   }
   function toggleRemoval(id) {
@@ -305,11 +296,20 @@ export function createTablesController({ client, getEnvironmentId, render, confi
     if (!ownsResult(scope) || editVersion !== version || page !== state.page) return;
     await commit({ ...change, requestId: newId() });
   }
+  function savePreferences(privateAtRevision) {
+    if (state.pending) return commit(state.pending);
+    if (busy() || !active || state.query.kind !== "notes" || !state.notesDraft) return;
+    // Keep the entire draft available if the owner retries with access enabled.
+    const draft = preferencesOnlyDraft(state);
+    if (draft) return submit(noteChange({ ...draft, privateAtRevision }));
+    resetDraft();
+    publish();
+  }
   function save() {
     if (state.pending) return commit(state.pending);
     if (state.query.kind === "notes") {
       if (!state.notesDraft || notesEditor(state)?.tooLong) return;
-      return submit({ kind: "notes", ...state.notesDraft });
+      return submit(noteChange(state.notesDraft));
     }
     const { page, structure, edits } = state;
     if (structure) {
@@ -337,6 +337,10 @@ export function createTablesController({ client, getEnvironmentId, render, confi
   }
   return {
     setActive, environmentChanged, prepareLeave, isDirty, refreshIfIdle, snapshot, navigate, save,
-    editStructure, structureField, arrangeColumn, addRow, toggleRemoval, beginExpandedEdit, editCell, editNotes, toggleColumn, deleteTable, trashAction,
+    editStructure, structureField, arrangeColumn, addRow, toggleRemoval, beginExpandedEdit, editCell, toggleColumn, deleteTable, trashAction,
+    editNotes: (field, value) => updateNotes(noteTextDraft, field, value),
+    editPreference: (field, value) => updateNotes(preferenceDraft, field, value),
+    shareSummary: (id, share) => updateNotes(sharingDraft, id, share),
+    savePreferences,
   };
 }

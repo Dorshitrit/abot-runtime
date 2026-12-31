@@ -1,25 +1,29 @@
 import { escapeAttribute, escapeHtml } from "../../lib/text-format.js";
-import { basketIcon } from "./icons.js";
+import { mountViewTabs } from "../view-tabs.js";
+import { renderResourceWorkspace } from "./layout.js";
 import { createBasketSourcePicker } from "./source-picker.js";
 import { createBasketSourceDetails } from "./source-details.js";
 import { renderBasketSourceRows } from "./resource-rows.js";
 import { createBasketLibraryControls } from "./library-controls.js";
 
+function setupHint(view) {
+  if (!view?.settings) return "";
+  if (!view.settings.enabled) return "Resources are off. Enable them in Settings to search your sources.";
+  const id = view.settings.embeddingProfileId;
+  if (!id) return "Choose an embedding profile in Settings to index your sources.";
+  if (view.embeddingProfiles?.some(profile => profile.id === id)) return "";
+  return "The saved embedding profile is unavailable. Choose another in Settings.";
+}
+
+function emptyLibraryMessage(snapshot) {
+  if (snapshot.loading) return "Loading sources…";
+  if (snapshot.sources.length) return "No sources match this view.";
+  return "Choose files to link them across your chats. Original files stay in place.";
+}
+
 export function createInformationBasketWorkspace({ root, actions, documentRoot = document }) {
-  root.innerHTML = `<div class="basket-workspace"><div class="basket-heading"><div><h3>Your information basket</h3><p>Your sources, ready for every conversation.</p></div><span class="basket-scope">Personal · All chats</span></div>
-    <section class="basket-add" aria-label="Add source files" data-basket-add-sources><div class="basket-add-art" aria-hidden="true"><span>${basketIcon("file")}</span>${basketIcon("basket")}</div><div class="basket-add-copy"><h3>Add your sources</h3><p>Documents, notes, and the things you work with.</p><span>Original files stay where they are.</span></div><div class="basket-add-actions"><button type="button" class="primary-button" data-basket-choose>${basketIcon("folder")} Choose files</button></div></section>
-    <section class="basket-settings" aria-label="Resource indexing settings">
-      <div class="basket-settings-heading"><span class="basket-settings-icon" aria-hidden="true">${basketIcon("index")}</span><div><h4>Resource indexing</h4><p>Choose how your sources become searchable.</p></div><label class="basket-enabled"><span>Enable resources</span><input type="checkbox" role="switch" data-basket-enabled></label></div>
-      <div class="basket-settings-controls"><label class="basket-profile-label">Embedding profile<select data-basket-profile aria-label="Embedding profile"></select></label><label class="basket-profile-label basket-match-label">Source matching<select data-basket-match-mode aria-label="Source matching" aria-describedby="basket-match-help"><option value="flexible">Flexible · 0.3</option><option value="balanced">Balanced · 0.6</option><option value="strict">Strict · 0.9</option></select></label><div class="basket-settings-actions"><span class="basket-settings-pending" data-basket-settings-pending hidden>Unsaved changes</span><button type="button" class="basket-text-button" data-basket-settings-reset hidden>Reset changes</button><button type="button" class="primary-button" data-basket-settings-save>Save settings</button></div></div>
-      <p class="basket-note basket-match-help" id="basket-match-help">Flexible includes weaker matches. Strict shows only very similar sources. Similarity does not guarantee relevance.</p>
-      <div class="basket-chat-uploads"><div><label for="basket-chat-uploads">Add new chat uploads</label><p class="basket-note" id="basket-chat-uploads-help">Automatically add supported files uploaded after you enable this. Earlier uploads stay unchanged. Sources remain linked to the chat files.</p></div><label class="basket-enabled"><span class="basket-accessible-label">Add new chat uploads</span><input id="basket-chat-uploads" type="checkbox" role="switch" aria-describedby="basket-chat-uploads-help" data-basket-chat-uploads></label></div>
-      <p class="basket-note basket-formats" data-basket-formats></p>
-    </section>
-    <p class="basket-feedback" role="alert" data-basket-error hidden></p><p class="basket-feedback" role="status" aria-live="polite" data-basket-message hidden></p>
-    <section class="basket-library" aria-label="Indexed resources"><div class="basket-library-heading"><div><h3>Your sources <span data-basket-count></span></h3><p>Manage the files available across your chats.</p></div><button type="button" class="basket-refresh" data-basket-refresh>${basketIcon("refresh")}<span>Refresh</span></button></div><div class="basket-toolbar" data-basket-library-controls></div>
-    <div class="basket-bulk" data-basket-bulk hidden><span data-basket-selection-count></span><div><button type="button" class="basket-text-button" data-basket-bulk-index>Re-index</button><button type="button" class="basket-text-button basket-remove" data-basket-bulk-remove>Remove from basket</button></div></div>
-    <div class="basket-table-wrap"><table class="basket-table"><thead><tr><th class="basket-check-cell"><input type="checkbox" data-basket-select-all aria-label="Select all visible sources"></th><th>Source</th><th>Status</th><th class="basket-time-cell">Last indexed</th><th><span class="basket-accessible-label">Actions</span></th></tr></thead><tbody data-basket-rows></tbody></table></div><p class="basket-empty" data-basket-empty hidden></p><div class="basket-table-footer"><span data-basket-shown></span></div></section>
-    </div>`;
+  root.innerHTML = renderResourceWorkspace();
+  mountViewTabs(root);
   const find = (selector) => root.querySelector(selector);
   const libraryControls = createBasketLibraryControls({ root: find("[data-basket-library-controls]"), actions });
   const picker = createBasketSourcePicker({ root, actions: actions.picker, documentRoot });
@@ -56,7 +60,7 @@ export function createInformationBasketWorkspace({ root, actions, documentRoot =
     const currentMissing = currentId && !profiles.some((profile) => profile.id === currentId);
     const nextProfiles = `<option value="">${profiles.length ? "Select an embedding profile" : "No saved embedding profiles"}</option>` +
       (currentMissing ? `<option value="${escapeAttribute(currentId)}">Unavailable profile: ${escapeHtml(currentId)}</option>` : "") +
-      profiles.map((profile) => `<option value="${escapeAttribute(profile.id)}">${escapeHtml(profile.label)} · ${escapeHtml(profile.model)}</option>`).join("");
+      profiles.map((profile) => `<option value="${escapeAttribute(profile.id)}">${escapeHtml(profile.label)} · ${escapeHtml(profile.model)}${profile.provider ? " · " + escapeHtml(profile.provider) : ""}</option>`).join("");
     if (profilesMarkup !== nextProfiles) { find("[data-basket-profile]").innerHTML = nextProfiles; profilesMarkup = nextProfiles; }
     find("[data-basket-profile]").value = currentId;
     find("[data-basket-profile]").disabled = !view || Boolean(snapshot.mutation);
@@ -86,7 +90,9 @@ export function createInformationBasketWorkspace({ root, actions, documentRoot =
     selectAll.indeterminate = selectedVisible > 0 && selectedVisible < snapshot.visibleSources.length;
     selectAll.disabled = Boolean(snapshot.mutation) || !snapshot.visibleSources.length;
     find("[data-basket-rows]").setAttribute("aria-busy", String(snapshot.loading));
-    find("[data-basket-count]").textContent = String(snapshot.sources.length);
+    const setup = find("[data-basket-setup]");
+    setup.textContent = setupHint(snapshot.view);
+    setup.hidden = !setup.textContent;
     find("[data-basket-shown]").textContent = `${snapshot.visibleSources.length} of ${snapshot.sources.length} sources`;
     find("[data-basket-bulk]").hidden = !snapshot.selected.length;
     find("[data-basket-selection-count]").textContent = `${snapshot.selected.length} selected`;
@@ -95,7 +101,7 @@ export function createInformationBasketWorkspace({ root, actions, documentRoot =
     find("[data-basket-choose]").disabled = !snapshot.view || Boolean(snapshot.mutation);
     find("[data-basket-refresh]").disabled = snapshot.loading || Boolean(snapshot.mutation);
     find("[data-basket-empty]").hidden = Boolean(snapshot.visibleSources.length);
-    find("[data-basket-empty]").textContent = snapshot.loading ? "Loading sources…" : snapshot.sources.length ? "No sources match this view." : "No sources yet. Link files to make them available across your chats.";
+    find("[data-basket-empty]").textContent = emptyLibraryMessage(snapshot);
     for (const [selector, value] of [["[data-basket-error]", snapshot.error], ["[data-basket-message]", snapshot.message]]) {
       find(selector).textContent = value; find(selector).hidden = !value;
     }

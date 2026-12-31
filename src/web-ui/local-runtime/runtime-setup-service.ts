@@ -11,7 +11,6 @@ import {
 } from "./runtime-setup-provider.js";
 import { editRuntimeSetupConnection } from "./runtime-setup-connection-edit.js";
 import {
-  inspectEditableRuntimeSetupDraft,
   isCurrentRuntimeSetupDraft,
   readRuntimeSetupDraft,
   removeRuntimeSetupDraft,
@@ -21,7 +20,7 @@ import {
 } from "./runtime-setup-draft.js";
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { inspectRuntimeConfigFileWithMeta } from "../../runtime/config/loader.js";
+import { inspectRuntimeConfigFileWithMeta, type InspectedRuntimeConfigFile } from "../../runtime/config/loader.js";
 import { withFileLock } from "../../runtime/adapters/long-term-memory/file-lock.js";
 import { inspectRuntimeSetupRequirement, inspectSetupSource } from "./runtime-availability.js";
 import {
@@ -38,7 +37,7 @@ import {
 } from "./runtime-setup-input.js";
 import { writeRuntimeSetupScaffold } from "./runtime-setup-scaffold.js";
 import { apiKeySetupProviders } from "./runtime-setup-status-providers.js";
-import { inspectRuntimeSetupDraftForSave } from "./runtime-setup-draft-recovery.js";
+import { inspectRuntimeSetupDraft, runtimeSetupDraftStatus } from "./runtime-setup-draft-recovery.js";
 import { canCompleteMissingRuntimeSetupCredential } from "./runtime-setup-credential-completion.js";
 
 export type RuntimeSetupServiceOptions = {
@@ -61,6 +60,11 @@ export class RuntimeSetupService {
     );
   }
 
+  private setupConfigPath(source: InspectedRuntimeConfigFile) {
+    if (source.exists || this.options.getConfigPath()) return source.path;
+    return join(this.options.rootDir, "local/runtime.config.json");
+  }
+
   async status() {
     const { source, requirement } = inspectSetupSource(() => this.source());
     if (requirement) {
@@ -75,8 +79,8 @@ export class RuntimeSetupService {
     const existingModel = configRequirement
       ? undefined
       : configuredSetupModel(source);
-    const draft = await inspectEditableRuntimeSetupDraft(source);
-    const editable = draft !== undefined;
+    const missingProfiles = configRequirement !== null && !configRequirement.recovery;
+    const draftStatus = await runtimeSetupDraftStatus(source, missingProfiles ? this.setupConfigPath(source) : undefined);
     const required =
       configRequirement ||
       requiresConfiguredCredential(source, this.options.rootDir);
@@ -89,14 +93,18 @@ export class RuntimeSetupService {
             message: configRequirement.message,
           }
         : {}),
-      ...(editable ? { editableConnection: { revision: draft.revision } } : {}),
+      ...draftStatus,
       defaultContextWindowTokens: await readDefaultContextWindowTokens(),
       ...(existingModel
         ? {
             existingModel: {
+              profileId: existingModel.profileId,
               provider: existingModel.provider,
               ...(existingModel.accountRef ? { accountRef: existingModel.accountRef, authentication: "chatgpt" } : {}),
               model: existingModel.model,
+              ...(existingModel.executionPolicy ? { executionPolicy: existingModel.executionPolicy } : {}),
+              effectiveExecutionPolicy: existingModel.effectiveExecutionPolicy,
+              ...(existingModel.tablesAccess ? { tablesAccess: existingModel.tablesAccess } : {}),
               contextWindowTokens: existingModel.contextWindowTokens,
               supportsThinking: existingModel.supportsThinking,
               reasoningBudget: existingModel.reasoningBudget,
@@ -173,7 +181,7 @@ export class RuntimeSetupService {
         const existingModel = requirement
           ? undefined
           : configuredSetupModel(source);
-        const recovery = await inspectRuntimeSetupDraftForSave(source);
+        const recovery = await inspectRuntimeSetupDraft(source);
         let draft = recovery.draft;
         const editingDraft = input.connectionRevision !== undefined;
         if (editingDraft) {
@@ -218,11 +226,7 @@ export class RuntimeSetupService {
             "Enter the API key for this connection to finish setup.",
           );
         }
-        const configuredPath = this.options.getConfigPath();
-        const shouldUseLocalConfig = !source.exists && !configuredPath;
-        const configPath = shouldUseLocalConfig
-          ? join(this.options.rootDir, "local/runtime.config.json")
-          : source.path;
+        const configPath = this.setupConfigPath(source);
         this.options.configure?.(configPath);
         let embeddingInvalidated = false;
         const credentialChanged = Boolean(

@@ -4,6 +4,8 @@ import { renderCatalog, renderTrash } from "./catalog.js";
 import { renderDetail, filterInputs } from "./grid.js";
 import { renderStructure } from "./structure.js";
 import { renderNotes } from "./notes.js";
+import { handlePreferenceInput } from "../agent-note-preferences.js";
+import { createTablesNavigation } from "./navigation.js";
 
 export function mountTablesWorkspace(dom, documentRoot) {
   const button = documentRoot.createElement("button");
@@ -26,8 +28,7 @@ export function mountTablesWorkspace(dom, documentRoot) {
       <div class="workspace-page-heading"><h2 id="tablesWorkspaceTitle">Tables</h2></div>
       <button type="button" class="workspace-page-back" data-tables-close>Back to chat</button></header>
     <div class="workspace-page-body">
-      <section class="tables-access" data-tables-access aria-labelledby="tablesAccessTitle" hidden></section>
-      <div class="tables-workspace" data-tables-root></div>
+      <div class="workspace-sheet tables-sheet" data-tables-root></div>
     </div>`;
   dom.app.append(panel);
   Object.assign(dom, { tablesWorkspacePanel: panel, tablesWorkspaceButton: button,
@@ -75,18 +76,25 @@ function markInvalidCell(display, { invalidCell, error }) {
 }
 
 export function createTablesWorkspace({ root, actions }) {
-  root.innerHTML = `<div class="tables-feedback" role="status" hidden></div>
-    <div class="tables-feedback" role="alert" hidden></div>
-    <div data-display></div>
-    <footer class="tables-line" hidden><span data-summary></span>
-      <div class="tables-actions"><button data-do="discard">Discard</button>
-        <button data-do="save" class="primary-button">Save changes</button></div>
-    </footer>`;
+  root.innerHTML = `<div class="view-tabs-bar" data-tables-navigation></div>
+    <section class="tables-access" data-tables-access aria-labelledby="tablesAccessTitle" hidden></section>
+    <div class="tables-workspace">
+      <div class="tables-feedback" role="status" hidden></div>
+      <div class="tables-feedback" role="alert" hidden></div>
+      <div id="tablesView" role="tabpanel" data-display></div>
+      <footer class="tables-line" hidden><span data-summary></span>
+        <div class="tables-actions"><button class="workspace-action" data-do="discard">Discard</button>
+          <button data-do="save" class="workspace-action primary-button">Save changes</button></div>
+      </footer>
+    </div>`;
   const display = root.querySelector("[data-display]");
+  const navigation = root.querySelector("[data-tables-navigation]");
+  const tabs = createTablesNavigation(navigation, display, actions);
   const status = root.querySelector('[role="status"]');
   const error = root.querySelector('[role="alert"]');
   const footer = root.querySelector("footer");
   const save = root.querySelector('[data-do="save"]');
+  const discard = root.querySelector('[data-do="discard"]');
   const summary = root.querySelector("[data-summary]");
   let current;
   let markup;
@@ -102,16 +110,20 @@ export function createTablesWorkspace({ root, actions }) {
     status.hidden = !status.textContent;
     error.textContent = state.error;
     error.hidden = !state.error;
-    footer.hidden = !state.structure && !state.dirty;
-    summary.textContent = editSummary(state);
+    const cleanNotes = Boolean(state.notesEditor && !state.dirty);
+    footer.hidden = !state.structure && !state.dirty && !cleanNotes;
+    summary.textContent = cleanNotes ? "All changes saved" : editSummary(state);
     save.textContent = saveLabel(state);
-    save.disabled = Boolean(state.notesEditor?.tooLong);
+    save.disabled = cleanNotes || Boolean(state.notesEditor?.tooLong);
+    discard.disabled = cleanNotes;
     footer.inert = state.saving || state.loading;
     display.inert = footer.inert || Boolean(state.pending);
+    navigation.inert = display.inert;
+    tabs.render(state);
     if (state.notesEditor) {
       markup = undefined;
       display.dataset.table = "";
-      return renderNotes(display, state.notesEditor);
+      return renderNotes(display, state.notesEditor, incremental);
     }
     if (incremental) {
       markup = undefined;
@@ -172,6 +184,7 @@ export function createTablesWorkspace({ root, actions }) {
     input.closest("td").className = modified ? "tables-changed" : "";
   }
   function edit(input) {
+    if (handlePreferenceInput(input, actions)) return;
     if (input.dataset.notes) return actions.editNotes(input.dataset.notes, input.value);
     if (input.dataset.cell) return editCell(input);
     if (input.dataset.field) actions.structureField(input.dataset.column, input.dataset.field, input.value);
@@ -188,8 +201,6 @@ export function createTablesWorkspace({ root, actions }) {
   const commands = {
     refresh: () => actions.navigate(current.query),
     catalog: () => actions.navigate({ kind: "catalog" }),
-    notes: () => actions.navigate({ kind: "notes" }),
-    trash: () => actions.navigate({ kind: "trash" }),
     open: ({ id, row }) => actions.navigate({ kind: "rows", tableId: id, ...(row ? { rowId: row } : {}) }),
     matches: ({ id }) => actions.navigate({ kind: "rows", tableId: id, search: current.query.search }),
     save: () => {
@@ -222,7 +233,7 @@ export function createTablesWorkspace({ root, actions }) {
   };
   root.addEventListener("click", event => {
     const button = event.target.closest?.("[data-do]");
-    if (!button || button.disabled) return;
+    if (!button || button.disabled || button.getAttribute("role") === "tab") return;
     const { do: action, index } = button.dataset;
     if (action === "expand") return expand(button);
     if (["up", "down", "add", "remove"].includes(action)) return actions.arrangeColumn(Number(index), action);
@@ -270,9 +281,9 @@ export function createTablesWorkspace({ root, actions }) {
     void changeView({ filters: [...(current.query.filters ?? []), added] });
   });
   function idle() {
-    if (root.querySelector("dialog[open], details[open]")) return false;
+    if (root.querySelector("dialog[open]") || display.querySelector("details[open]")) return false;
     const active = root.ownerDocument.activeElement;
-    return !root.contains(active) || !active.matches("input, textarea, select");
+    return !display.contains(active) || !active.matches("input, textarea, select");
   }
   return { render, idle };
 }

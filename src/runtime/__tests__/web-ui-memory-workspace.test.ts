@@ -5,18 +5,24 @@ import { createMemoryWorkspace } from "../../web-ui/app/components/long-term-mem
 
 const memory = vi.hoisted(() => ({
   mountSetup: vi.fn(),
+  reviewPending: vi.fn(),
+  reviewRestart: async () => {},
+  onSettled: async (_result: { refreshed: boolean }) => true,
   mountManager: vi.fn(),
   setOriginFilter: vi.fn(),
   focus: vi.fn(),
 }));
 vi.mock("../../web-ui/app/components/config-workspace.js", () => ({
-  createConfigWorkspace: () => ({ prepareDiscardChanges: vi.fn() }),
+  createConfigWorkspace: () => ({ prepareDiscardChanges: vi.fn(), setWorkspace: vi.fn() }),
 }));
 vi.mock("../../web-ui/app/components/model-setup/wizard.js", () => ({
   createModelSetupWizard: () => ({ isOpen: () => false }),
 }));
 vi.mock("../../web-ui/app/components/runtime-config-activation.js", () => ({
-  createRuntimeConfigActivation: () => ({}),
+  createRuntimeConfigActivation: ({ onAppliedSettled }: { onAppliedSettled: typeof memory.onSettled }) => {
+    memory.onSettled = onAppliedSettled;
+    return { reviewPending: memory.reviewPending };
+  },
 }));
 vi.mock("../../web-ui/app/components/plugins/manager.js", () => ({
   createPluginManager: () => ({}),
@@ -28,7 +34,10 @@ vi.mock("../../web-ui/app/components/system-host/setup-notice.js", () => ({
   createSystemHostSetupNotice: () => ({}),
 }));
 vi.mock("../../web-ui/app/components/long-term-memory-setup.js", () => ({
-  createLongTermMemorySetup: () => ({ mount: memory.mountSetup }),
+  createLongTermMemorySetup: ({ onReviewRestart }: { onReviewRestart: typeof memory.reviewRestart }) => {
+    memory.reviewRestart = onReviewRestart;
+    return { mount: memory.mountSetup, refreshUsage: vi.fn() };
+  },
 }));
 vi.mock("../../web-ui/app/components/long-term-memory/manager.js", () => ({
   createLongTermMemoryManager: () => ({
@@ -47,6 +56,8 @@ class MemoryElement extends ContextElement {
   value = "";
   focus = vi.fn();
   matches(selector: string) {
+    if (selector === "[data-memory-status]") return this.dataset.memoryStatus !== undefined;
+    if (selector === "[data-memory-saved-count]") return this.dataset.memorySavedCount !== undefined;
     const attribute = selector.match(/^\[data-memory-(tab|panel)="([^"]+)"\]$/);
     if (attribute) {
       const key = attribute[1] === "tab" ? "memoryTab" : "memoryPanel";
@@ -81,6 +92,28 @@ function memoryDom() {
 }
 
 describe("Memory workspace tabs", () => {
+  test("keeps the saved count and active memory state visible when switching to Setup", () => {
+    const dom = memoryDom();
+    const total = new MemoryElement("small");
+    total.dataset.memorySavedCount = "";
+    const status = new MemoryElement("span");
+    status.dataset.memoryStatus = "";
+    dom.memoriesTab.appendChild(total);
+    dom.setupTab.appendChild(status);
+    const workspace = createMemoryWorkspace({ root: dom.root });
+    workspace.renderSavedCount(0);
+    workspace.renderStatus({ tone: "enabled", label: "Enabled" });
+    workspace.activate("setup");
+    expect(total.textContent).toBe("0");
+    expect(status.textContent).toBe("On");
+    workspace.renderSavedCount(null);
+    workspace.renderStatus({ tone: "disabled", label: "Disabled" });
+    expect(total.textContent).toBe("");
+    expect(status.textContent).toBe("Off");
+    workspace.renderStatus({ tone: "unavailable", label: "Unavailable" });
+    expect(status.textContent).toBe("Unavailable");
+  });
+
   test("defaults to Memories and preserves both panels, their drafts and listeners through repeated switches", () => {
     const dom = memoryDom();
     const saveDraft = vi.fn();
@@ -149,6 +182,43 @@ describe("Memory workspace tabs", () => {
     expect(dom.memories.hidden).toBe(false);
     expect(dom.memoriesTab.focus).toHaveBeenCalledOnce();
     expect(createMemoryWorkspace({ root: undefined }).activate("memories")).toBe(false);
+  });
+
+  test("review returns to Setup only after a successful, still-current restart and refresh", async () => {
+    const dom = memoryDom();
+    const activateWorkspace = vi.fn(async (_target: string) => true);
+    let environment = "dev";
+    const feature = createConfigurationFeature({
+      dom: {
+        configDashboard: { parentElement: {} },
+        memoryWorkspacePanel: dom.root,
+        memoryManagementRoot: dom.memories,
+        memorySetupRoot: dom.setup,
+      },
+      runtimeClient: {}, activateWorkspace,
+      selectedEnvironmentId: () => environment,
+      recordControlEvent: vi.fn(),
+    });
+    await memory.reviewRestart();
+    expect(activateWorkspace).toHaveBeenCalledWith("config");
+    expect(memory.reviewPending).toHaveBeenCalledOnce();
+    await memory.onSettled({ refreshed: false });
+    expect(activateWorkspace).not.toHaveBeenCalledWith("memory");
+    await memory.reviewRestart();
+    environment = "prod";
+    await memory.onSettled({ refreshed: true });
+    expect(activateWorkspace).not.toHaveBeenCalledWith("memory");
+    await memory.reviewRestart();
+    feature.setWorkspace("models");
+    await memory.onSettled({ refreshed: true });
+    expect(activateWorkspace).not.toHaveBeenCalledWith("memory");
+    await memory.reviewRestart();
+    await memory.onSettled({ refreshed: true });
+    expect(activateWorkspace).toHaveBeenLastCalledWith("memory");
+    expect(dom.setup.hidden).toBe(false);
+    expect(dom.setupTab.focus).toHaveBeenCalledOnce();
+    await memory.onSettled({ refreshed: true });
+    expect(dom.setupTab.focus).toHaveBeenCalledOnce();
   });
 
   test("activity navigation opens Memories before the existing filter and manager focus, without remounting setup", () => {

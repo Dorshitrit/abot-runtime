@@ -90,3 +90,49 @@
   .tool-sandbox-card button,
   .tool-sandbox-card [data-sandbox-guide] { min-height: 44px; }
 }
+
+.plugin-sandbox-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 5px 10px;
+  color: var(--text);
+  font-size: var(--font-size-lg);
+}
+.plugin-sandbox-trigger svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.plugin-sandbox-trigger span {
+  padding-inline-start: 9px;
+  border-inline-start: 1px solid var(--line);
+  color: var(--muted);
+}
+.plugin-sandbox-trigger svg:last-child { width: 13px; color: var(--muted); }
+.plugin-sandbox-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.confirmation-dialog.plugin-sandbox-dialog { width: min(544px, calc(100vw - 32px)); }
+.plugin-sandbox-dialog .tool-sandbox-card {
+  margin: 16px 0 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+.plugin-sandbox-dialog .tool-sandbox-title { font-size: var(--font-size-xl); }
+.plugin-sandbox-dialog .tool-sandbox-footer {
+  padding-block-start: 14px;
+  border-block-start: 1px solid var(--line);
+}
+.plugin-sandbox-dialog .config-file-status { font-size: var(--font-size-md); }
+.plugin-sandbox-error { margin: 12px 0 0; overflow-wrap: anywhere; }
+.plugin-sandbox-error:empty { display: none; }
+@media (max-width: 560px) {
+  .plugin-sandbox-trigger { padding-inline: 7px; gap: 5px; }
+  .plugin-sandbox-trigger svg:last-child,
+  .plugin-sandbox-trigger:not([data-pending]) span { display: none; }
+}

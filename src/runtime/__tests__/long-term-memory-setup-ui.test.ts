@@ -55,7 +55,7 @@ function fakeInteractiveRoot(emitClientEvents = false) {
 }
 
 describe("long-term memory setup environment isolation", () => {
-  test("opens connection setup with current events and the saved profile, then reloads canonical selection", async () => {
+  test("opens connection setup with current events without targeting a saved profile, then reloads canonical selection", async () => {
     let environmentId = "dev";
     const onAddConnection = vi.fn();
     const onEnvironmentChanged = vi.fn();
@@ -73,7 +73,7 @@ describe("long-term memory setup environment isolation", () => {
     await setup.load();
     expect(root.innerHTML).toContain("Add connection");
     root.click("add-connection");
-    expect(onAddConnection).toHaveBeenCalledWith({ emitClientEvents: true, profileId: "custom-memory" });
+    expect(onAddConnection).toHaveBeenCalledWith({ emitClientEvents: true });
     loadStatus.mockResolvedValue({ status: {
       enabled: true, providerId: "new-server", model: "new-model", providers: [{ id: "new-server", type: "llamacpp" }],
     } });

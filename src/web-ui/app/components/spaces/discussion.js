@@ -1,3 +1,7 @@
+import { renderAgentOrb } from "../agents/appearance.js";
+import { AGENT_COLORS } from "../agents/onboarding-options.js";
+import { workspaceIcon } from "../workspace-icon.js";
+
 export function spaceElement(tag, text, className) {
   const element = document.createElement(tag);
   if (text !== undefined) element.textContent = text;
@@ -5,14 +9,34 @@ export function spaceElement(tag, text, className) {
   return element;
 }
 
-export function spaceListRow(title, detail, open) {
+export function spaceListRow(title, detail, open, icon = "report") {
   const button = spaceElement("button", undefined, "spaces-list-row");
   button.type = "button";
+  button.innerHTML = workspaceIcon(icon);
   const name = spaceElement("strong", title);
   name.dir = "auto";
   button.append(name, spaceElement("small", detail));
   button.addEventListener("click", open);
   return button;
+}
+
+export function spaceInitial(name) {
+  return Array.from(name)[0]?.toUpperCase() || "";
+}
+
+// Space participants need not be local agents. Keep their portraits stable across pages.
+const colors = [AGENT_COLORS.mint, AGENT_COLORS.sand, AGENT_COLORS.blue, AGENT_COLORS.ivory];
+function portrait(name, owner = false) {
+  const badge = spaceElement("span", undefined, owner ? "spaces-initial" : "spaces-portrait");
+  badge.setAttribute("aria-hidden", "true");
+  if (owner) {
+    badge.textContent = spaceInitial(name);
+    return badge;
+  }
+  let index = 0;
+  for (const letter of name) index = (index * 31 + letter.codePointAt(0)) % colors.length;
+  badge.innerHTML = renderAgentOrb(colors[index]);
+  return badge;
 }
 
 export function messageEntry(message, ownerName) {
@@ -25,6 +49,7 @@ export function messageEntry(message, ownerName) {
   const name = spaceElement("bdi", message.author);
   const body = spaceElement("p", message.text);
   body.dir = "auto";
+  if (!mine) article.append(portrait(message.author));
   metadata.append(name, time);
   article.append(metadata, body);
   return article;
@@ -37,27 +62,27 @@ export function formatSpaceTime(value) {
   });
 }
 
-export function renderSpaceMembers(roster, members, replaceInvitation) {
+export function renderSpaceMembers(roster, members, replaceInvitation, preview) {
   const labels = { owner: "Room owner", joined: "Joined", invited: "Invited", waiting: "Waiting for messages" };
   const rows = members.map(member => {
     const row = spaceElement("div", undefined, "spaces-person");
-    const badge = spaceElement("span", Array.from(member.name)[0]?.toUpperCase(), "spaces-initial");
-    badge.setAttribute("aria-hidden", "true");
+    const badge = portrait(member.name, member.status === "owner");
     const description = spaceElement("div");
     const name = spaceElement("strong", member.name);
     name.dir = "auto";
     description.append(name, spaceElement("small", labels[member.status]));
+    row.append(badge, description);
     if (member.status === "invited") {
       const replace = spaceElement("button", "Replace invitation", "spaces-replace");
       replace.type = "button";
       replace.setAttribute("aria-label", "Replace the unused invitation for " + member.name);
       replace.addEventListener("click", () => replaceInvitation(member));
-      description.append(replace);
+      row.append(replace);
     }
-    row.append(badge, description);
     return row;
   });
   roster.replaceChildren(...rows);
+  preview.replaceChildren(...members.slice(0, 3).map(member => portrait(member.name, member.status === "owner")));
 }
 
 // Keep already loaded history and its scroll anchor when a poll or an older page arrives.

@@ -1,0 +1,88 @@
+.agent-note-profile {
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+}
+.agent-note-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(240px, 42%)), 1fr));
+  gap: 14px 18px;
+  align-items: start;
+  min-width: 0;
+}
+.agent-note-fields label {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  font-size: var(--font-size-lg);
+  color: var(--text);
+}
+.agent-note-fields :is(input, select) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 7px 10px;
+  background: var(--control-fill);
+  font: inherit;
+  text-overflow: ellipsis;
+}
+.agent-note-fields label:has(select) { position: relative; }
+.agent-note-fields label:has(select)::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: 14px;
+  bottom: 17px;
+  width: 7px;
+  height: 7px;
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+.agent-note-fields select {
+  cursor: pointer;
+  padding-inline-end: 34px;
+}
+.agent-note-profile .tables-line small,
+.agent-note-clock {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.agent-note-clock {
+  margin-top: 7px;
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-md);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.agent-note-clock svg { width: 14px; height: 14px; }
+.agent-note-sharing {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  font-size: var(--font-size-lg);
+}
+.agent-note-sharing p {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--font-size-md);
+  line-height: 1.5;
+}
+.agent-note-sharing label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 40px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.agent-note-sharing label + label { border-top: 1px solid var(--line); }
+@media (max-width: 760px), (hover: none) and (pointer: coarse) {
+  .agent-note-fields :is(input, select) { font-size: var(--font-size-2xl); min-height: 44px; }
+  .agent-note-sharing label { min-height: 44px; }
+}

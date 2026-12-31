@@ -159,13 +159,20 @@ describe("request runner config versioning", () => {
     expect(calibration).not.toHaveProperty("worker.evidence");
   });
 
-  test("normalizes equivalent legacy and sparse v2 files identically", () => {
+  test("legacy decision timeouts remain fixed and match explicit v2 overrides", () => {
     const legacyPath = createConfigPath(readPublicV1Fixture().parsed);
-    const sparseV2Path = createConfigPath(createSparseV2Config());
-
-    expect(loadRequestRunnerConfig({ configPath: sparseV2Path })).toEqual(
-      loadRequestRunnerConfig({ configPath: legacyPath }),
-    );
+    const legacy = loadRequestRunnerConfig({ configPath: legacyPath });
+    const sparse = createSparseV2Config();
+    const inherited = loadRequestRunnerConfig({ configPath: createConfigPath(sparse) });
+    const steps = ["execution.decision", "auditor.decision", "supervisor.decision", "worker.decision"];
+    const expected = structuredClone(legacy);
+    for (const step of steps) {
+      expect(legacy.steps[step]).toEqual({ timeoutMs: 90_000 });
+      expected.steps[step].reasoningTimeoutsMs = { llamacpp: 360_000, ollama: 360_000 };
+    }
+    expect(inherited).toEqual(expected);
+    sparse.steps = Object.fromEntries(steps.map(step => [step, { timeoutMs: 90_000 }]));
+    expect(loadRequestRunnerConfig({ configPath: createConfigPath(sparse) })).toEqual(legacy);
   });
 
   test("defaults controls to three minutes while preserving longer defaults and explicit timeouts", () => {

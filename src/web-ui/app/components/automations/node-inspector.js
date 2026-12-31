@@ -25,12 +25,26 @@ function selectedOperation(node, catalog) {
   return operationChoices(catalog).find((item) => sameOperation(item, node.operation)) || null;
 }
 
+function modelLocation(local) {
+  if (local === true) return "Local";
+  if (local === false) return "Cloud";
+  return "";
+}
+
+function modelLabel(item, models) {
+  const label = item.label || item.id;
+  const duplicate = models.some((model) => model.id !== item.id && (model.label || model.id) === label);
+  const provider = [item.providerId, item.provider].find((value) => typeof value === "string" && value.trim());
+  const detail = provider || (duplicate && item.id !== label ? item.id : "");
+  return [label, detail || modelLocation(item.local)].filter(Boolean).join(" · ");
+}
+
 function renderModelChoice(node, catalog) {
   const models = Array.isArray(catalog?.models) ? catalog.models : [];
   const currentFound = models.some((item) => item.id === node.modelProfileId);
   return `<label>Model<select name="modelProfileId" required><option value="">Select a model</option>
     ${!currentFound && node.modelProfileId ? `<option value="${escapeHtml(node.modelProfileId)}" selected disabled>${escapeHtml(node.modelProfileId)} · unavailable</option>` : ""}
-    ${models.map((item) => `<option value="${escapeHtml(item.id)}"${item.id === node.modelProfileId ? " selected" : ""}>${escapeHtml(item.label || item.id)}${item.local === true ? " · Local" : item.local === false ? " · Cloud" : ""}</option>`).join("")}</select></label>`;
+    ${models.map((item) => `<option value="${escapeHtml(item.id)}"${item.id === node.modelProfileId ? " selected" : ""}>${escapeHtml(modelLabel(item, models))}</option>`).join("")}</select></label>`;
 }
 
 function catalogDisplayName(value) {
@@ -141,12 +155,16 @@ export function updateAgentToolPicker(form) {
 
 function renderAgentEditor(node, catalog, producers) {
   const connected = hasConnectedAutomationResultInput(node);
-  return `${producers.length ? `<p class="automation-input-notice" data-input-connection="${connected ? "connected" : "none"}"${connected ? " hidden" : ""}>No earlier step output is connected. Connect an output below if this agent should use it.</p>` : ""}
-    ${renderBindingFields(node.inputs, null, { name: "inputs", allowAdd: true, producers })}
-    ${renderModelChoice(node, catalog)}
+  return `${renderModelChoice(node, catalog)}
+    <label>Prompt<textarea spellcheck="false" name="prompt" dir="auto" required>${escapeHtml(node.prompt || "")}</textarea></label>
+    ${producers.length ? `<p class="automation-input-notice" data-input-connection="${connected ? "connected" : "none"}"${connected ? " hidden" : ""}>No earlier step output is connected. Connect an output below if this agent should use it.</p>` : ""}
+    <details class="automation-node-contract"><summary>Inputs</summary>
+      ${renderBindingFields(node.inputs, null, { name: "inputs", allowAdd: true, producers })}
+    </details>
+    <details class="automation-node-contract"><summary>Agent settings</summary>
     ${renderReasoningModeField(node.agentMode || "fast", catalog?.models?.find((model) => model.id === node.modelProfileId), undefined, node.reasoningPreference)}
     <label>Role instructions<textarea spellcheck="false" name="roleInstructions" dir="auto">${escapeHtml(node.roleInstructions || "")}</textarea></label>
-    <label>Prompt<textarea spellcheck="false" name="prompt" dir="auto" required>${escapeHtml(node.prompt || "")}</textarea></label>
+    </details>
     <details class="automation-node-contract"><summary>Result contract · ${node.result?.kind === "json" ? "Structured JSON" : "Text"}</summary>
       <label>Result<select name="resultKind"><option value="text"${node.result?.kind !== "json" ? " selected" : ""}>Text</option><option value="json"${node.result?.kind === "json" ? " selected" : ""}>Structured JSON</option></select></label>
       <label>JSON schema<textarea name="resultSchema" spellcheck="false">${escapeHtml(node.result?.kind === "json" ? JSON.stringify(node.result.schema, null, 2) : "")}</textarea></label>
@@ -191,8 +209,8 @@ export function renderAutomationNodeInspector(node, catalog, run = null, produce
   return `<form data-automation-node-form data-node-id="${escapeHtml(node.id)}">
     <h4>${node.kind === "agent" ? "Agent" : "Tool"} step</h4>
     <label>Step name<input name="title" value="${escapeHtml(node.title || "")}" required dir="auto"></label>
-    <label>On failure<select name="onFailure"><option value="stop"${node.onFailure !== "skip" ? " selected" : ""}>Stop process</option><option value="skip"${node.onFailure === "skip" ? " selected" : ""}>Skip step</option></select></label>
     ${node.kind === "agent" ? renderAgentEditor(node, catalog, producers) : renderToolEditor(node, catalog, producers)}
+    <label>On failure<select name="onFailure"><option value="stop"${node.onFailure !== "skip" ? " selected" : ""}>Stop process</option><option value="skip"${node.onFailure === "skip" ? " selected" : ""}>Skip step</option></select></label>
     <div class="automation-inspector-actions" role="group" aria-label="Workflow actions">
       ${dialog ? `<p class="automation-workflow-actions-note">Workflow changes are saved to the draft immediately.</p>` : ""}
       ${dialog ? "" : renderNodeActionButton("save-step", "Save step", "automation-primary")}

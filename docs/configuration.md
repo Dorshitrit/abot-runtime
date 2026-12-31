@@ -543,8 +543,17 @@ for other providers. The provider of the actual writer determines this default
 on new and existing installations. An explicit `steps["capability.controls"].timeoutMs`
 overrides the default. The model's calibration for the step has highest priority.
 
-When an upgrade changes the effective controls timeout of a published automation
-with a tool-using agent, review and republish it to clear `automation_contract_changed`.
+On llama.cpp and Ollama, `execution.decision`, `auditor.decision`,
+`supervisor.decision` and `worker.decision` can extend an inherited deadline.
+Before answer content starts, each new complete reasoning word allows up to
+one base timeout interval from that point, capped at six minutes from step
+start across both stream attempts. Longer timeouts stay in effect. An explicit
+step or model calibration timeout remains fixed. Summary streams, silence and
+the retry itself grant no extra time. Request cancellation and enclosing time
+limits still apply.
+
+When an upgrade changes an effective timeout or reasoning extension for a
+published automation, review and republish it to clear `automation_contract_changed`.
 
 A missing `schemaVersion` selects the legacy ABot 1.0.0 format. The loader
 normalizes it in memory and supplies identity mappings for new steps.

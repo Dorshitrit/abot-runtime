@@ -55,11 +55,12 @@ function fixture() {
       return true;
     }),
   };
+  const setInterval = vi.fn<(refresh: () => void) => number>().mockReturnValue(1);
   const feature = createTablesFeature({
     dom: { app, homeDashboardRoot: home, environmentSelect, skillsWorkspaceButton: { after } },
     client, shell, getEnvironmentId: () => environmentSelect.value,
     documentRoot: Object.assign(document, { addEventListener: vi.fn() }),
-    viewport: { addEventListener: vi.fn(), setInterval: vi.fn(), clearInterval: vi.fn() },
+    viewport: { addEventListener: vi.fn(), setInterval, clearInterval: vi.fn() },
   });
   feature.bind();
   const toggle = app.querySelector('[role="switch"]') as FakeElement & { checked: boolean };
@@ -72,7 +73,7 @@ function fixture() {
     environmentSelect.value = environment;
     environmentSelect.dispatch("change");
   }
-  return { feature, app, client, shell, toggle, homeToggle, change, tip, select, button: after.mock.calls[0][0] };
+  return { feature, app, client, shell, toggle, homeToggle, change, tip, select, setInterval, button: after.mock.calls[0][0] };
 }
 
 async function homeFixture() {
@@ -211,6 +212,27 @@ test("Home hides an uncertain switch after an interrupted disable and keeps Open
   expect(client.setTableAccess).toHaveBeenCalledTimes(2);
 });
 
+test("access disclosure and switch focus stay independent of table polling", async () => {
+  const { feature, app, toggle, tip, client, setInterval } = fixture();
+  feature.refreshAvailability();
+  await settle();
+  tip.querySelector("[data-tables-open]")!.dispatch("click");
+  await settle();
+  const access = app.querySelector("[data-tables-access]")!;
+  const details = access.querySelector("details")!;
+  expect(access.querySelector('[id="tablesAccessWarning"]')!.textContent).toMatch(/without approval.*cloud models/);
+  expect(details.querySelector("input")).toBeNull();
+  expect(toggle.getAttribute("aria-describedby")).toBe("tablesAccessHelp");
+  expect(access.ownerDocument.activeElement).toBe(access.querySelector("h3"));
+  expect(client.queryTables).toHaveBeenCalledOnce();
+  details.setAttribute("open", "");
+  toggle.focus();
+  setInterval.mock.calls[0]![0]();
+  await settle();
+  expect(client.queryTables).toHaveBeenCalledTimes(2);
+  expect(client.setTableAccess).not.toHaveBeenCalled();
+});
+
 test("Agent Notes stays editable with agent access disabled and Home never receives its contents", async () => {
   const { feature, client, tip, app, toggle } = fixture();
   feature.refreshAvailability();
@@ -258,9 +280,10 @@ test("Open Tables grants nothing and the Tables switch preserves a draft", async
   expect(tip.querySelector("details")!.querySelector("input")).toBeNull();
   expect(tip.textContent).toContain("Off blocks access to Tables and Agent Notes for all models in this environment");
   expect(tip.textContent).toContain("read, create, edit, delete and restore lists and tables without approval");
-  expect(tip.textContent).toMatch(/Supervisor models.*require Tables access in Models/);
+  expect(tip.textContent).toContain("Execution Agent models have access unless disabled in Models");
+  expect(tip.textContent).toContain("Supervisor Agent models require Tables access in Models");
   expect(tip.textContent).toMatch(/first decision.*whether active tables exist.*whether Agent Notes contain text/);
-  expect(tip.textContent).toContain("Neither the Supervisor nor its Workers can read or edit Agent Notes");
+  expect(tip.textContent).toContain("Neither the Supervisor Agent nor its workers can read or edit Agent Notes");
   expect(tip.querySelector("[data-tables-open]")!.textContent).toBe("Open Tables");
   tip.querySelector("[data-tables-open]")!.dispatch("click");
   await settle();

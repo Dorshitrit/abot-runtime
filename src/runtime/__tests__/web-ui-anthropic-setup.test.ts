@@ -5,7 +5,7 @@ import { supportsPromptCacheBoundary } from "../../model-gateway/policy/prompt-c
 import { listModelProviderSetupDescriptors } from "../../model-gateway/providers/setup-descriptors.js";
 import { renderConnectionFields, renderProviderChoices } from "../../web-ui/app/components/runtime-setup/connection-form.js";
 // @ts-expect-error The browser module ships without type declarations.
-import { suggestedContextWindowTokens } from "../../web-ui/app/components/runtime-setup/connection-state.js";
+import { editSetupContext, suggestSetupContext } from "../../web-ui/app/components/runtime-setup/connection-state.js";
 // @ts-expect-error The browser module ships without type declarations.
 import { isEmbeddingProviderType } from "../../web-ui/app/components/runtime-setup/embedding-provider-options.js";
 import { isNewModelProviderChoice } from "../../web-ui/app/components/model-setup/provider-choices.js";
@@ -32,11 +32,11 @@ describe("browser provider traits", () => {
       const traits = modelProviderTraits(descriptor.type);
       expect({
         label: traits.label, credentialEnvironment: traits.credentialEnvironment, defaultAddress: traits.defaultAddress,
-        contextWindowTokens: traits.contextWindowTokens, supportedModels: traits.supportedModels,
+        contextWindowTokens: traits.contextWindowTokens, contextWindowLimits: traits.contextWindowLimits, supportedModels: traits.supportedModels,
         promptCache: supportsProviderPromptCache(descriptor.type),
       }).toEqual({
         label: descriptor.label, credentialEnvironment: descriptor.credentialEnvironment, defaultAddress: descriptor.defaultAddress,
-        contextWindowTokens: descriptor.profileDefaults.contextWindowTokens,
+        contextWindowTokens: descriptor.profileDefaults.contextWindowTokens, contextWindowLimits: descriptor.contextWindowLimits,
         supportedModels: descriptor.supportedModels ? [...descriptor.supportedModels] : undefined,
         promptCache: supportsPromptCacheBoundary(descriptor.type),
       });
@@ -179,18 +179,25 @@ describe("Anthropic in the browser forms", () => {
     expect(openai).not.toContain("inspect-model-connection");
   });
 
-  test("describes API-key providers as hosted and the others as local", () => {
+  test("distinguishes hosted API keys from an existing Ollama server", () => {
     const html = renderProviderChoices({ provider: "", providers: [
       { id: "anthropic", label: "Anthropic" }, { id: "openai", label: "OpenAI" }, { id: "ollama", label: "Ollama" },
     ] });
     expect(html.match(/A hosted model using your API key/g)).toHaveLength(2);
-    expect(html.match(/A model on your computer or server/g)).toHaveLength(1);
+    const ollama = html.split("<label").find((option: string) => option.includes('value="ollama"'));
+    expect(ollama).toContain("Ollama runs the model");
+    expect(ollama).not.toContain("API key");
   });
 
   test("suggests the provider's context window only while the operator has not typed one", () => {
-    expect(suggestedContextWindowTokens("anthropic", "openai", "32768", "32768")).toBe("200000");
-    expect(suggestedContextWindowTokens("openai", "anthropic", "32768", "200000")).toBe("32768");
-    expect(suggestedContextWindowTokens("anthropic", "openai", "32768", "65536")).toBe("65536");
+    const state = { defaultContextWindowTokens: "32768", contextWindowTokens: "32768" };
+    suggestSetupContext(state, "anthropic");
+    expect(state.contextWindowTokens).toBe("200000");
+    suggestSetupContext(state, "openai");
+    expect(state.contextWindowTokens).toBe("256000");
+    editSetupContext(state, "65536");
+    suggestSetupContext(state, "anthropic");
+    expect(state.contextWindowTokens).toBe("65536");
   });
 
   test("requires an explicit embedding choice for any chat provider that cannot embed", () => {

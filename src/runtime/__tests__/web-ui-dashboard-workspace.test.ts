@@ -61,7 +61,8 @@ describe("dashboard presentation interactions", () => {
     const { workspace, refs } = dashboardHarness({ mountHome: vi.fn() });
     workspace.render(loaded);
     const content = refs.content.children.filter((child) => typeof child !== "string");
-    expect(content[0]).toBe(refs.learning.parentElement);
+    expect(content[0]).toBe(refs.learning.closest(".home-hero"));
+    expect(refs.learning.parentElement).toBe(content[0].querySelector(".home-hero-actions"));
     expect(content[0].querySelector("[data-home-greeting]")).toBeTruthy();
     expect(content[1]).toBe(refs.content.querySelector("[data-home-agents]"));
     expect(content[0].querySelector("[data-dashboard-tables]")).toBeTruthy();
@@ -81,20 +82,29 @@ describe("dashboard presentation interactions", () => {
     expect(panels[1]).toBe(refs.activity);
   });
 
-  test("mounts setup guidance in the timeline even when the Tables control lives inside the hero", () => {
+  test("mounts passive memory beside Tables and Spark without a guidance banner in the timeline", async () => {
     const { refs, root, workspace } = dashboardHarness();
     workspace.render(loaded);
     const guidance = createHomeGuidance({
-      container: refs.content, homeRegion: root.parentElement, client: {},
+      container: refs.content, homeRegion: root.parentElement,
+      client: { loadLongTermMemoryStatus: async () => ({ status: { enabled: false } }), getRuntimePlugins: async () => ({ plugins: [] }) },
       getEnvironmentId: () => "dev", getLearningSnapshot: () => null,
-      isRuntimeReady: () => false, supportsConnection: () => false,
+      isRuntimeReady: () => true, supportsConnection: () => false,
       getConnectionState: () => null, storage: { getItem: () => null },
     });
-    const suggestion = refs.content.querySelector('[aria-label="Setup suggestion"]');
-    expect(suggestion?.parentElement).toBe(refs.content);
-    expect(refs.content.children.indexOf(suggestion!)).toBeLessThan(refs.content.children.indexOf(refs.resources));
-    expect(refs.content.querySelector("[data-dashboard-tables]")?.parentElement).toBe(refs.learning.parentElement);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    const suggestion = refs.content.querySelector('[aria-label="Setup suggestion"]')!;
+    const memory = refs.content.querySelector("[data-dashboard-memory]")!;
+    expect(memory.hidden).toBe(false);
+    expect(memory.parentElement).toBe(refs.learning.parentElement);
+    expect(memory.closest(".home-hero")).toBe(refs.content.querySelector(".home-hero"));
+    expect(refs.content.querySelector("[data-dashboard-tables]")?.parentElement).toBe(memory.parentElement);
+    expect(suggestion.parentElement).toBe(memory);
+    expect(refs.content.children).not.toContain(suggestion);
+    expect(memory.querySelector("[data-guidance-trigger]")?.getAttribute("aria-expanded")).toBe("false");
     guidance.dispose();
+    expect(memory.hidden).toBe(true);
+    expect(memory.querySelector("[data-guidance-trigger]")).toBeNull();
     workspace.compactWidgets.dispose();
   });
 

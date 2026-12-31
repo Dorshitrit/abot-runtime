@@ -283,6 +283,36 @@ test("Tables transport binds each operation to the selected environment and loca
   expect(() => client.changeTables({})).toThrow(/local Runtime/);
 });
 
+test("Tables switches views once per request and keeps the active tab and draft after a cancelled discard", async () => {
+  const f = fixture();
+  await f.controller.setActive(true);
+  const notes = f.element('[data-do="notes"]');
+  const trash = f.element('[data-do="trash"]');
+  const catalog = f.element('[data-do="catalog"]');
+  const panel = f.element('[role="tabpanel"]');
+  expect(catalog.getAttribute("aria-selected")).toBe("true");
+  f.click("notes");
+  await vi.waitFor(() => expect(notes.getAttribute("aria-selected")).toBe("true"));
+  expect(f.client.queryTables).toHaveBeenCalledTimes(2);
+  expect(panel.getAttribute("aria-labelledby")).toBe(notes.getAttribute("id"));
+  f.type("[data-notes]", "Unsaved");
+  f.confirm.mockResolvedValueOnce(false);
+  f.click("trash");
+  await vi.waitFor(() => expect(f.confirm).toHaveBeenCalledOnce());
+  expect(notes.getAttribute("aria-selected")).toBe("true");
+  expect(f.element("[data-notes]").value).toBe("Unsaved");
+  expect(f.client.queryTables).toHaveBeenCalledTimes(2);
+  f.click("trash");
+  await vi.waitFor(() => expect(trash.getAttribute("aria-selected")).toBe("true"));
+  expect(f.client.queryTables).toHaveBeenCalledTimes(3);
+  expect(f.client.changeTables).not.toHaveBeenCalled();
+  trash.focus();
+  trash.listeners.get("keydown")![0]!({ key: "ArrowRight", preventDefault: vi.fn() });
+  await vi.waitFor(() => expect(f.root.ownerDocument.activeElement).toBe(catalog));
+  expect(panel.getAttribute("aria-labelledby")).toBe(catalog.getAttribute("id"));
+  expect(f.client.queryTables).toHaveBeenCalledTimes(4);
+});
+
 test("Agent Notes pins a summary and details editor independent of an ordinary table with the same name", async () => {
   const f = fixture();
   await f.controller.setActive(true);

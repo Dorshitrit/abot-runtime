@@ -1,3 +1,4 @@
+import { captureViewTabs, mountViewTabs } from "../view-tabs.js";
 import { downloadHostSetup } from "./download.js";
 import { hostSetupIsReady, renderSystemHostConnection } from "./rendering.js";
 import { createSystemHostVisibility } from "./visibility.js";
@@ -19,6 +20,7 @@ export function createSystemHostConnectionManager({
   saveDownload = downloadHostSetup,
   documentRoot = globalThis.document,
   compact = false,
+  macTabsId = "mac-permissions",
   onChange = () => {},
   schedulePoll = (callback, delay) => setTimeout(callback, delay),
   cancelPoll = (timer) => clearTimeout(timer),
@@ -83,10 +85,11 @@ export function createSystemHostConnectionManager({
       ...state,
       error: state.error || state.actionError,
       supported: supportsConnection(),
-      compact,
+      compact, macTabsId,
     });
   }
-  function afterPaint(root = state.root) {
+  function afterPaint(root = state.root, tabs) {
+    if (root?.querySelectorAll) mountViewTabs(root, tabs);
     permissions.afterPaint(root);
     root?.querySelector("[data-system-host-store-connect]")
       ?.addEventListener("click", () => void windowsStore.connectWindowsStore());
@@ -125,10 +128,11 @@ export function createSystemHostConnectionManager({
       );
     }
   }
-  function render() {
+  function render(previous = state.root) {
     if (!state.root) return;
+    const tabs = previous?.querySelectorAll ? captureViewTabs(previous) : undefined;
     state.root.innerHTML = markup();
-    afterPaint();
+    afterPaint(state.root, tabs);
   }
   function notify() {
     const content = markup();
@@ -349,9 +353,10 @@ export function createSystemHostConnectionManager({
     },
     reset,
     mount(root) {
+      const previous = state.root;
       state.root = root;
       visibility.watch();
-      render();
+      render(previous);
       visibilityChanged();
     },
     dispose() {

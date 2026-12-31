@@ -27,7 +27,9 @@ function fixture() {
     setQuery: vi.fn(), setFilter: vi.fn(), changeSettings: vi.fn(), select: vi.fn(), selectVisible: vi.fn() };
   const view = createInformationBasketWorkspace({ root, actions, documentRoot: document });
   view.render(snapshot);
-  return { root, actions, view };
+  const settingsTab = root.querySelector('[data-view-control="resources-settings"]')!;
+  const sourcesTab = root.querySelector('[data-view-control="resources-sources"]')!;
+  return { root, actions, view, settingsTab, sourcesTab };
 }
 
 test("source and picker projections escape untrusted filenames, paths and reasons", () => {
@@ -53,6 +55,7 @@ test("real UI actions target source IDs and source path linking remains explicit
 
 test("profile settings require Save and declared formats come from the server", () => {
   const f = fixture();
+  f.settingsTab.dispatch("click");
   expect(f.root.querySelector("[data-basket-settings-save]")!.disabled).toBe(true);
   expect(f.root.querySelector("[data-basket-formats]")!.textContent).toBe("Supported files: .md, .pdf");
   const profile = f.root.querySelector("[data-basket-profile]")!; profile.value = "another"; profile.dispatch("change");
@@ -140,6 +143,7 @@ test("status controls show canonical groups and preserve search and selection wh
 
 test("chat upload switch starts off, edits the settings draft and follows busy state", () => {
   const f = fixture();
+  f.settingsTab.dispatch("click");
   const toggle = f.root.querySelector("[data-basket-chat-uploads]")! as FakeElement & { checked: boolean };
   expect(toggle.checked).toBe(false);
   toggle.checked = true; toggle.dispatch("change");
@@ -153,6 +157,7 @@ test("chat upload switch starts off, edits the settings draft and follows busy s
 
 test("matching selector offers three modes, saves explicitly and disables during mutations", () => {
   const f = fixture();
+  f.settingsTab.dispatch("click");
   const select = f.root.querySelector("[data-basket-match-mode]")!;
   expect(select.value).toBe("balanced");
   expect(select.querySelectorAll("option").map(option => option.attributes.get("value")))
@@ -163,4 +168,35 @@ test("matching selector offers three modes, saves explicitly and disables during
   f.view.render({ ...snapshot, settingsDraft: { ...settings, matchMode: "strict" }, mutation: "settings" });
   expect(select.value).toBe("strict");
   expect(select.disabled).toBe(true);
+});
+
+test("the source list opens first and tab navigation preserves drafts and search", () => {
+  const f = fixture();
+  expect(f.sourcesTab.getAttribute("aria-selected")).toBe("true");
+  expect(f.root.querySelector(".basket-settings")!.isBlocked()).toBe(true);
+  f.settingsTab.dispatch("click");
+  const draft = { ...settings, enabled: false };
+  const dirty = { ...snapshot, settingsDraft: draft, settingsDirty: true, query: "Notes" };
+  f.view.render(dirty);
+  expect(f.settingsTab.getAttribute("aria-selected")).toBe("true");
+  const enabled = f.root.querySelector("[data-basket-enabled]")! as FakeElement & { checked: boolean };
+  expect(enabled.checked).toBe(false);
+  f.sourcesTab.dispatch("click");
+  expect(f.root.querySelector("[data-basket-settings-pending]")!.isBlocked()).toBe(false);
+  expect(f.root.querySelector("[data-basket-setup]")!.hidden).toBe(true);
+  expect(f.root.querySelector("[data-basket-search]")!.value).toBe("Notes");
+  expect(f.actions.saveSettings).not.toHaveBeenCalled();
+  expect(f.actions.resetSettings).not.toHaveBeenCalled();
+  f.view.render({ ...dirty, settingsDirty: false, view: { ...snapshot.view, settings: draft } });
+  expect(f.root.querySelector("[data-basket-setup]")!.textContent).toContain("off");
+  expect(f.root.querySelector("[data-basket-settings-pending]")!.hidden).toBe(true);
+});
+
+test("a missing embedding profile is visible in the library without guessing a replacement", () => {
+  const f = fixture();
+  f.view.render({ ...snapshot, view: { ...snapshot.view, embeddingProfiles: [] } });
+  expect(f.root.querySelector("[data-basket-setup]")!.textContent).toContain("unavailable");
+  f.settingsTab.dispatch("click");
+  expect(f.root.querySelector("[data-basket-profile]")!.value).toBe(settings.embeddingProfileId);
+  expect(f.actions.changeSettings).not.toHaveBeenCalled();
 });

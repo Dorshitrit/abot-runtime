@@ -85,7 +85,7 @@ export function commandRunSummary(record) {
   if (record.message?.outcome === "no_change") {
     const limit = record.message.protectedTurnLimit;
     if (name === "compact" && Number.isSafeInteger(limit) && limit > 0)
-      return `SUPER keeps the latest ${limit} completed turns in full. There are no older turns left to compact.`;
+      return `SA keeps the latest ${limit} completed turns in full. There are no older turns left to compact.`;
     return "No saved history is eligible for compaction.";
   }
   return name === "compact"

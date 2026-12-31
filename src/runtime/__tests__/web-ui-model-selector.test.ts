@@ -17,9 +17,9 @@ describe("Web UI model selector", () => {
     expect(name.querySelector(".model-select-prefix")?.textContent).toBe("family:");
     expect(name.children.at(-1)?.textContent).toBe("120b");
     expect(name.textContent).toBe("family:120b");
-    expect(f.button.title).toBe("Model: llama.cpp / family:120b; Next request route: Supervisor");
+    expect(f.button.title).toBe("Model: llama.cpp / family:120b; Next request route: Supervisor Agent");
     expect(f.button.getAttribute("aria-label")).toBe(f.button.title);
-    expect(f.valueLabel.querySelector(".model-select-route")?.textContent).toBe("Super");
+    expect(f.valueLabel.querySelector(".model-select-route")?.textContent).toBe("SA");
     f.select.options.push({ value: "other", label: "another:120B" });
     f.selector.sync();
     expect(f.valueLabel.querySelector(".model-select-prefix")).toBeNull();

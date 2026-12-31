@@ -83,13 +83,37 @@ test("supported routes still honor global and model restrictions independently",
   expect(global.inactiveReason).toBe(global.controlBlockedReason);
 });
 
+test("shows a global restriction once in the expanded plugin and keeps its summary short", () => {
+  const disabled = { ...plugin(), pluginEnabled: false, state: "disabled" };
+  const html = renderModelPluginPermissions({ id: "local", config: {} }, { plugins: [disabled] });
+  const reason = "Enable this plugin in global plugin settings first.";
+  expect(html).toContain(`title="${reason}">Inactive</span>`);
+  expect(html).not.toContain("Global restrictions</span>");
+  expect(html.split(`>${reason}</p>`)).toHaveLength(2);
+});
+
+test("shows the inactive explanation in the expanded row even for editable plugins", () => {
+  const html = renderModelPluginPermissions(
+    { id: "local", config: { plugins: { deny: ["custom-tools"] } } },
+    { plugins: [plugin()] },
+  );
+  expect(html).toContain('title="Disabled for this model.">Inactive</span>');
+  expect(html).toContain('<p class="model-plugin-policy">Disabled for this model.</p>');
+});
+
 test("inactive route renders a reason and disabled controls while retaining checked permissions", () => {
   const selected = plugin(["execution-agent-v1"]);
   const file = { id: "selected-model", config: {} };
   const html = renderModelPluginPermissions(file, { plugins: [selected] });
   expect(html).toContain('data-model-plugin-active="false"');
-  expect(html).toContain("Supervisor");
-  expect(html).toContain("Execution Agent");
+  const reason = "Unavailable for Supervisor Agent. Available for Execution Agent.";
+  const summary = html.match(/<summary[^>]*>([\s\S]*?)<\/summary>/u)![1]!;
+  expect(summary).toContain(`title="${reason}">Inactive</span>`);
+  expect(summary.replace(/<[^>]*>/gu, "")).not.toContain(reason);
+  expect(html.split(`>${reason}</p>`)).toHaveLength(2);
+  const policyId = "model-plugin-policy-selected-model-custom-tools";
+  expect(html).toContain(`id="${policyId}"`);
+  expect(html.split(`aria-describedby="${policyId}"`)).toHaveLength(4);
   const controls = [...html.matchAll(/<input[^>]*>/gu)].map(([input]) => input);
   expect(controls).toHaveLength(3);
   expect(controls.every((input) => input.includes("disabled") && input.includes("checked"))).toBe(true);

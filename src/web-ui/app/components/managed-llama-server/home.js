@@ -2,10 +2,10 @@ import { createManagedServerDialog } from "./dialog.js";
 import { managedServerHomeStatus } from "./home-status.js";
 import { createConnectionCard } from "../home-connections/card.js";
 
-export function createManagedServerHome({ panel, client, getEnvironmentId, supported, ready, documentRoot = panel.ownerDocument }) {
+export function createManagedServerHome({ panel, client, getEnvironmentId, supported, ready, getChatProfile, documentRoot = panel.ownerDocument }) {
   let active = false, suspended = false, generation = 0, environment, timer;
   let server = null, unavailable = false, localOnly = false;
-  const card = createConnectionCard({ documentRoot, id: "llama", label: "llama.cpp", icon: "cpu" });
+  const card = createConnectionCard({ documentRoot, id: "llama", label: "ABot-managed llama.cpp", icon: "cpu" });
   const { button } = card;
   panel.replaceChildren(button);
   const dialog = createManagedServerDialog({ client, getEnvironmentId, documentRoot,
@@ -53,7 +53,7 @@ export function createManagedServerHome({ panel, client, getEnvironmentId, suppo
     paint();
     if (visible && canObserveServer()) void read();
   }
-  button.addEventListener("click", () => { if (canObserveServer() && !button.disabled) void dialog.open(); });
+  button.addEventListener("click", () => { if (canObserveServer() && !button.disabled) void dialog.open({ chatProfile: getChatProfile?.() }); });
   documentRoot.addEventListener("visibilitychange", sync);
   documentRoot.defaultView?.addEventListener("pagehide", () => { suspended = true; sync(); });
   documentRoot.defaultView?.addEventListener("pageshow", () => { suspended = false; sync(); });

@@ -159,7 +159,8 @@ test("clears mail on navigation and discards late reads for the previous environ
   await vi.waitFor(() => expect(api.inbox).toHaveBeenCalledOnce());
   api.status.mockResolvedValue({ available: true, connected: false, setupUrl, phase: "idle" });
   service.update({ ...active, environment: "another" });
-  await vi.waitFor(() => expect(panel.textContent).toContain("Connect Gmail"));
+  await vi.waitFor(() => expect(panel.querySelector(".home-account-connect")?.getAttribute("aria-label")).toBe("Connect Gmail"));
+  expect(panel.querySelector(".home-account-connect")?.textContent).toBe("Connect");
   expect(panel.querySelector(".home-account-detail")?.textContent).toBe("Read-only access to your inbox.");
   expect(panel.querySelector("a")).toBeNull();
   resolve({ messages: rows, partial: false });

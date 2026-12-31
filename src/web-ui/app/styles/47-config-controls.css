@@ -131,53 +131,19 @@
   align-content: start;
 }
 
-.config-calibration-section {
-  border-top: 1px solid var(--config-line);
-}
-
-.model-plugin-permissions > summary,
-.config-calibration-section-title {
+.model-settings-heading {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin: 0 0 8px;
   color: var(--config-copy);
-  font-size: var(--font-size-sm);
-  font-weight: 400;
-  list-style: none;
-  cursor: pointer;
+  font-size: var(--font-size-md);
+  font-weight: 500;
 }
 
-.model-plugin-permissions > summary:focus-visible,
-.config-calibration-section-title:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
-}
-
-.model-plugin-permissions > summary::-webkit-details-marker,
-.config-calibration-section-title::-webkit-details-marker {
-  display: none;
-}
-
-.model-plugin-permissions > summary::before,
-.config-calibration-section-title::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  flex: none;
-  border-inline-end: 1px solid var(--config-muted);
-  border-bottom: 1px solid var(--config-muted);
-  transform: rotate(-45deg);
-}
-
-.model-plugin-permissions[open] > summary::before,
-.config-calibration-section[open] > .config-calibration-section-title::before {
-  transform: rotate(45deg);
-}
-
-.model-plugin-summary-count,
-.config-calibration-section-title small {
-  margin-inline-start: auto;
+.model-settings-heading small {
   color: var(--config-muted);
   font-size: var(--font-size-xs);
   font-weight: 400;

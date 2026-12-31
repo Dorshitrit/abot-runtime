@@ -1,4 +1,5 @@
 import { clearReasoningOffForMode, syncReasoningModeField } from "../../lib/reasoning-controls.js";
+import { workspaceIcon } from "../workspace-icon.js";
 import { escapeHtml } from "../../lib/text-format.js";
 import { listAvailableAutomationProducers } from "../../lib/automation-binding-producers.js";
 import { findAutomationNode } from "./timeline.js";
@@ -12,14 +13,15 @@ import { changeAutomationBindingKind, handleAutomationBindingClick,
 
 function dialogMarkup(node, catalog, producers, steps) {
   const index = steps.findIndex((step) => step.id === node.id);
-  return `<div class="automation-step-dialog-heading"><div><p>${node.kind === "agent" ? "Agent" : "Tool"} step</p>
+  return `<div class="automation-step-dialog-heading"><div><p>${workspaceIcon(node.kind)}${node.kind === "agent" ? "Agent" : "Tool"} step</p>
     <h2 id="automation-step-dialog-title" dir="auto">${escapeHtml(node.title || "Edit step")}</h2>
     ${node.kind === "tool" ? `<div data-step-tool-identity>${renderAutomationToolIdentity(node.operation, catalog, { showPlugin: true })}</div>` : ""}</div>
     <div class="automation-step-dialog-navigation" role="group" aria-label="Navigate workflow steps">
       <button type="button" data-step-direction="-1" aria-label="Previous step" title="Previous step"${index <= 0 ? " disabled" : ""}><span aria-hidden="true">←</span></button>
       <span class="automation-step-position" aria-live="polite" aria-label="Step ${index + 1} of ${steps.length}">${index + 1} / ${steps.length}</span>
       <button type="button" data-step-direction="1" aria-label="Next step" title="Next step"${index >= steps.length - 1 ? " disabled" : ""}><span aria-hidden="true">→</span></button>
-      <button type="button" class="automation-text-button" data-step-close aria-label="Close step editor">Close</button></div></div>
+      <button type="button" class="workspace-link" data-step-expand aria-label="Expand step editor" title="Expand step editor">${workspaceIcon("expand")}</button>
+      <button type="button" class="workspace-link" data-step-close aria-label="Close step editor">${workspaceIcon("close")}</button></div></div>
     <p class="automation-step-dialog-feedback" role="status" aria-live="polite"></p>
     <section class="automation-step-discard" data-step-discard hidden aria-label="Unsaved step changes">
       <p>Save your changes before closing?</p><div class="automation-actions">
@@ -51,13 +53,17 @@ export function createAutomationStepEditorDialog({ root, actions, documentRoot, 
     active = null;
     entry.dialog.close();
     entry.dialog.remove();
-    const trigger = root.contains(entry.trigger) ? entry.trigger :
+    const trigger = entry.trigger && root.contains(entry.trigger) ? entry.trigger :
       [...root.querySelectorAll("[data-automation-node]")].find((item) => item.dataset.automationNode === entry.node.id);
     trigger?.focus({ preventScroll: true });
   }
 
   function requestClose() {
     return requestTransition(null);
+  }
+
+  function dismiss() {
+    return requestTransition(active?.docked ? { closePanel: true } : null);
   }
 
   function requestTransition(target) {
@@ -68,9 +74,10 @@ export function createAutomationStepEditorDialog({ root, actions, documentRoot, 
     entry.pending = target;
     const guard = entry.dialog.querySelector("[data-step-discard]");
     guard.hidden = false;
-    guard.querySelector("p").textContent = target ? "Save your changes before moving to another step?" : "Save your changes before closing?";
-    guard.querySelector("[data-step-guard-save]").textContent = target ? "Save & continue" : "Save changes";
-    guard.querySelector("[data-step-discard-confirm]").textContent = target ? "Discard & continue" : "Discard";
+    const moving = Boolean(target?.nodeId);
+    guard.querySelector("p").textContent = moving ? "Save your changes before moving to another step?" : "Save your changes before closing?";
+    guard.querySelector("[data-step-guard-save]").textContent = moving ? "Save & continue" : "Save changes";
+    guard.querySelector("[data-step-discard-confirm]").textContent = moving ? "Discard & continue" : "Discard";
     guard.querySelector("[data-step-keep]").focus({ preventScroll: true });
     return false;
   }
@@ -82,8 +89,15 @@ export function createAutomationStepEditorDialog({ root, actions, documentRoot, 
       navigationRevision: actions.navigationRevision?.() || 0, dirty: false, saving: false, pending: null };
   }
 
+  function dismissPanel(entry) {
+    close();
+    if (sameContext(entry)) actions.selectNode("");
+    return true;
+  }
+
   function finishTransition(entry, target) {
     if (!target) { close(); return true; }
+    if (target.closePanel) return dismissPanel(entry);
     const snapshot = actions.snapshot();
     const steps = workflowSteps(snapshot.draft?.definition?.body);
     const node = steps.find((step) => step.id === target.nodeId);
@@ -92,6 +106,7 @@ export function createAutomationStepEditorDialog({ root, actions, documentRoot, 
       return false;
     }
     const next = makeEntry(snapshot, node, entry.dialog, null);
+    next.docked = entry.docked;
     active = next;
     actions.selectNode(node.id);
     if (active !== next) return false;
@@ -186,8 +201,9 @@ export function createAutomationStepEditorDialog({ root, actions, documentRoot, 
 
   async function command(entry, element) {
     if (entry.saving) return;
+    if (element.hasAttribute("data-step-expand")) { expand(entry); return; }
     if (element.hasAttribute("data-step-direction")) { requestStep(Number(element.dataset.stepDirection)); return; }
-    if (element.hasAttribute("data-step-close")) { requestClose(); return; }
+    if (element.hasAttribute("data-step-close")) { dismiss(); return; }
     if (element.hasAttribute("data-step-save")) { await save(); return; }
     if (element.hasAttribute("data-step-discard-confirm")) { finishTransition(entry, entry.pending); return; }
     if (element.hasAttribute("data-step-keep")) {
@@ -209,8 +225,26 @@ export function createAutomationStepEditorDialog({ root, actions, documentRoot, 
     feedback(entry, actions.snapshot().error || actions.snapshot().feedback || "");
   }
 
-  function open(trigger) {
-    if (active) { active.dialog.querySelector('[name="title"]').focus(); return; }
+  function expand(entry) {
+    if (!entry.docked || entry.saving) return;
+    entry.docked = false;
+    entry.dialog.close();
+    entry.dialog.className = "automation-step-dialog";
+    documentRoot.body.append(entry.dialog);
+    entry.dialog.showModal();
+    entry.dialog.querySelector('[name="title"]').focus({ preventScroll: true });
+  }
+
+  function mount(focus) {
+    if (!active?.docked) return;
+    const panel = root.querySelector('[id="studio-step-panel"]');
+    if (!panel || panel.contains(active.dialog)) return;
+    panel.append(active.dialog);
+    if (active.dialog.contains(focus)) focus.focus({ preventScroll: true });
+  }
+
+  function open(trigger, dock = null) {
+    if (active) { expand(active); return; }
     const snapshot = actions.snapshot();
     const node = findAutomationNode(snapshot.draft?.definition?.body, snapshot.selectedNodeId);
     const archived = snapshot.draft?.archivedAt || snapshot.automations?.some((item) =>
@@ -220,9 +254,19 @@ export function createAutomationStepEditorDialog({ root, actions, documentRoot, 
     dialog.className = "automation-step-dialog";
     dialog.setAttribute("aria-labelledby", "automation-step-dialog-title");
     const entry = makeEntry(snapshot, node, dialog, trigger);
+    entry.docked = Boolean(dock);
     dialog.innerHTML = dialogMarkup(node, entry.catalog, entry.producers, workflowSteps(snapshot.draft.definition.body));
     active = entry;
     dialog.addEventListener("cancel", (event) => { event.preventDefault(); requestClose(); });
+    dialog.addEventListener("keydown", (event) => {
+      if (!active?.docked || event.key !== "Escape") return;
+      event.preventDefault();
+      dismiss();
+    });
+    dialog.addEventListener("invalid", (event) => {
+      for (let parent = event.target.closest("details"); parent; parent = parent.parentElement?.closest("details"))
+        parent.open = true;
+    }, true);
     dialog.addEventListener("input", (event) => { if (active?.dialog === dialog) updateFields(active, event); });
     dialog.addEventListener("change", (event) => { if (active?.dialog === dialog) updateFields(active, event); });
     dialog.addEventListener("click", (event) => {
@@ -230,6 +274,13 @@ export function createAutomationStepEditorDialog({ root, actions, documentRoot, 
       if (element && dialog.contains(element) && active?.dialog === dialog) void command(active, element);
     });
     dialog.addEventListener("submit", (event) => { event.preventDefault(); void save(); });
+    if (dock) {
+      dialog.className += " automation-step-dock";
+      dock.append(dialog);
+      dialog.open = true;
+      dialog.querySelector("[data-step-close]").focus({ preventScroll: true });
+      return;
+    }
     documentRoot.body.append(dialog);
     dialog.showModal();
     dialog.querySelector('[name="title"]').focus({ preventScroll: true });
@@ -245,5 +296,5 @@ export function createAutomationStepEditorDialog({ root, actions, documentRoot, 
       feedback(active, "The draft changed while you were editing. Your unsaved changes are preserved here; close and reopen before saving.");
   }
 
-  return { open, sync, prepareLeave: requestClose, isDirty: () => Boolean(active?.dirty), isOpen: () => Boolean(active) };
+  return { open, sync, mount, prepareLeave: requestClose, isDirty: () => Boolean(active?.dirty), isOpen: () => Boolean(active) };
 }

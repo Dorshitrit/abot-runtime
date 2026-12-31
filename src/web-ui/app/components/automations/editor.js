@@ -2,7 +2,8 @@ import { escapeHtml } from "../../lib/text-format.js";
 import { findAutomationNode, renderAutomationTimeline } from "./timeline.js";
 import { operationIdentity } from "./node-inspector.js";
 import { renderAutomationStepPreview } from "./step-preview.js";
-import { renderAutomationEditorActions } from "./editor-actions.js";
+import { renderStudioHeader } from "./studio-header.js";
+import { workspaceIcon } from "../workspace-icon.js";
 import { toolDisplayName } from "./tool-identity.js";
 export { toolDisplayName } from "./tool-identity.js";
 import { listAvailableAutomationProducers } from "../../lib/automation-binding-producers.js";
@@ -12,16 +13,23 @@ function triggerChoice(trigger) {
   return trigger?.kind === "schedule" ? trigger.schedule?.kind || "daily" : trigger?.kind || "manual";
 }
 
+function triggerFieldValue(kind, schedule) {
+  if (kind === "interval") return Math.round((schedule.everyMs || 3_600_000) / 60_000);
+  if (kind === "timer") return Math.round((schedule.delayMs || 60_000) / 60_000);
+  if (kind === "once") return schedule.at || "";
+  return schedule.at || "09:00";
+}
+
 function renderTriggerFields(definition) {
   const selected = triggerChoice(definition.trigger);
   const schedule = definition.trigger?.schedule || {};
   return `<div class="automation-trigger-fields"><label>Start<select name="triggerKind">
     ${[["manual","Manual"],["folder","New files"],["timer","After delay"],["once","Once"],["interval","Interval"],["daily","Daily"],["weekly","Weekly"],["monthly","Monthly"]].map(([kind,label]) => `<option value="${kind}"${selected === kind ? " selected" : ""}>${label}</option>`).join("")}</select></label>
-    <label>Time or minutes<input name="triggerValue" value="${escapeHtml(selected === "interval" ? Math.round((schedule.everyMs || 3_600_000) / 60_000) : selected === "timer" ? Math.round((schedule.delayMs || 60_000) / 60_000) : selected === "once" ? schedule.at || "" : schedule.at || "09:00")}" placeholder="09:00 or minutes"></label>
-    <label>Weekdays (0–6)<input name="weekdays" value="${escapeHtml((schedule.weekdays || []).join(","))}" placeholder="1,2,3,4,5"></label>
-    <label>Day of month<input name="dayOfMonth" type="number" min="1" max="31" value="${escapeHtml(schedule.dayOfMonth || 1)}"></label>
-    <label>Minimum new files<input name="minimumEligibleFiles" type="number" min="1" value="${escapeHtml(definition.trigger?.minimumEligibleFiles || 1)}"></label>
-    <label>Check every (minutes)<input name="checkEveryMinutes" type="number" min="1" value="${escapeHtml(Math.round((definition.trigger?.checkEveryMs || 300_000) / 60_000))}"></label>
+    <label data-trigger-for="interval timer once daily weekly monthly"><span data-trigger-label>Time or minutes</span><input name="triggerValue" value="${escapeHtml(triggerFieldValue(selected, schedule))}" placeholder="09:00 or minutes"></label>
+    <label data-trigger-for="weekly">Weekdays (0–6)<input name="weekdays" value="${escapeHtml((schedule.weekdays || []).join(","))}" placeholder="1,2,3,4,5"></label>
+    <label data-trigger-for="monthly">Day of month<input name="dayOfMonth" type="number" min="1" max="31" value="${escapeHtml(schedule.dayOfMonth || 1)}"></label>
+    <label data-trigger-for="folder">Minimum new files<input name="minimumEligibleFiles" type="number" min="1" value="${escapeHtml(definition.trigger?.minimumEligibleFiles || 1)}"></label>
+    <label data-trigger-for="folder">Check every (minutes)<input name="checkEveryMinutes" type="number" min="1" value="${escapeHtml(Math.round((definition.trigger?.checkEveryMs || 300_000) / 60_000))}"></label>
   </div>`;
 }
 
@@ -127,47 +135,65 @@ function selectedToolPermissionLabel(selection) {
   return selection.mode === "full_plus" ? "FULL+ required" : "Full required";
 }
 
-export function renderAutomationEditor(snapshot, paletteState = {}) {
-  const definition = snapshot.draft?.definition;
-  if (!definition) return `<p class="automation-feedback" role="status">${escapeHtml(snapshot.error || "Loading draft…")}</p>`;
-  const selected = findAutomationNode(definition.body, snapshot.selectedNodeId);
-  const producers = listAvailableAutomationProducers(definition.body, snapshot.selectedNodeId);
-  const catalog = snapshot.catalog || { operations: [], models: [], savedAgents: [] };
-  const current = snapshot.automations.find((item) => item.id === snapshot.selectedAutomationId);
-  const published = Boolean(current?.publishedRevision);
-  const archived = current?.status === "archived" || Boolean(snapshot.draft?.archivedAt);
-  const runUnavailable = published && current?.canRun === false;
-  const activateUnavailable = published && current?.status !== "active" && current?.canActivate === false;
+function renderSettings(definition, catalog, archived, active) {
   const selectedOperations = selectedAutomationOperations(definition, catalog);
-  const permission = selectedToolPermissionLabel(selectedOperations);
-  const inspectorMarkup = !archived ? renderAutomationStepPreview(selected, catalog, producers) : "";
-  return `<div class="automation-workspace" data-automation-view="editor">
-    <section class="automation-definition-panel" aria-label="Automation details">
-    <div class="automation-heading"><div><button type="button" class="automation-text-button" data-action="back">← All automations</button><h3 dir="auto">${escapeHtml(definition.title || "ABot Automation")}</h3><p>Draft revision ${escapeHtml(snapshot.draft.revision)}${published ? ` · Published revision ${escapeHtml(current.publishedRevision)}` : " · Not published"}${archived ? " · Archived" : ""}</p></div>
-      <div class="automation-heading-actions"><button type="button" class="automation-details-toggle" data-action="toggle-details" aria-controls="automation-editor-details" aria-expanded="true"><span data-details-label>Collapse details</span></button></div></div>
-    ${renderAutomationEditorActions(snapshot, { current: archived ? { ...current, status: "archived" } : current, canDeleteDraft: current && !snapshot.publishedDefinition, runUnavailable, activateUnavailable })}
-    ${!archived && (runUnavailable || activateUnavailable) ? `<p class="automation-action-note" role="status">${escapeHtml(current.runUnavailableReason || current.activateUnavailableReason || "This automation cannot start yet.")}</p>` : ""}
-    <p class="automation-feedback" role="status" aria-live="polite" data-tone="${snapshot.error ? "error" : ""}">${escapeHtml(snapshot.error || snapshot.feedback || (archived ? "Archived. Restore to edit or run it. Reports remain available." : "Step and order changes are saved to the draft immediately. Automation settings use Save draft. Publishing is separate."))}</p>
-    <div class="automation-editor-details" id="automation-editor-details">
-    <div class="automation-tabs" role="tablist"><button type="button" role="tab" aria-selected="true">Editor</button><button type="button" role="tab" aria-selected="false" data-action="show-runs">Runs (${escapeHtml(snapshot.runs.length)})</button></div>
-    <div class="automation-summary"><span><strong>Start</strong> · ${escapeHtml(triggerChoice(definition.trigger))}</span><span><strong>Permission</strong> · ${permission}</span><span><strong>Model</strong> · Per agent</span></div>
-    ${renderValidation(!archived && snapshot.validationVisible ? snapshot.validation : null)}
+  return `<section class="studio-settings view-tab-panel" id="studio-settings-panel" role="tabpanel" aria-labelledby="studio-settings-tab"${active ? "" : " hidden"}>
     <form class="automation-definition-form" data-automation-definition-form${archived ? " inert" : ""}><div class="automation-top-fields"><label>Name<input name="title" value="${escapeHtml(definition.title || "")}" required dir="auto"></label><label>Goal<textarea spellcheck="false" name="objective" dir="auto">${escapeHtml(definition.objective || "")}</textarea></label></div>
       <label>Working directory<input name="workingDirectory" value="${escapeHtml(definition.workingDirectory || "")}" placeholder="Optional absolute path on the Runtime host"></label>
+      ${renderTriggerFields(definition)}
       <details class="automation-run-inputs"><summary>Run inputs · JSON object</summary><label>Values supplied when a run starts<textarea name="inputsJson" spellcheck="false">${escapeHtml(JSON.stringify(definition.inputs || {}, null, 2))}</textarea></label></details>
-      ${renderTriggerFields(definition)}${renderSourceFields(definition.source)}${renderLimits(definition.limits)}
+      ${renderSourceFields(definition.source)}${renderLimits(definition.limits)}
       ${renderToolPermissionRequirements(selectedOperations)}
+    ${archived ? "" : `<div class="studio-settings-footer"><p>Save changes to the draft. Publish to use them in future runs.</p>
+        <button type="button" class="workspace-action primary-button" data-action="save-draft">Save draft</button></div>`}
     </form>
-    </div>
-    </section>
-    ${archived ? `<section class="automation-canvas automation-archived-canvas" aria-label="Workflow">${renderAutomationTimeline(definition, { editable: false, catalog })}</section>` : `<div class="automation-editor-layout"><div class="automation-editor-sidebar"><section class="automation-palette" aria-label="Agents"><h4>Agents</h4><p>Add a new agent or reuse one you saved.</p>
+  </section>`;
+}
+
+function renderPalette(catalog, paletteState) {
+  return `<aside class="studio-palette" aria-label="Add step" hidden>
+    <div class="studio-panel-title"><h3>Add step</h3>
+      <button type="button" class="workspace-link" aria-label="Close step picker" data-action="close-palette">${workspaceIcon("close")}</button></div>
+    <button type="button" class="workspace-action" data-action="move-to-slot" hidden>Move selected step here</button>
+    <section class="automation-palette" aria-label="Agents"><h4>Agents</h4><p>Add a new agent or reuse one you saved.</p>
         <button type="button" draggable="true" class="automation-palette-item automation-agent-choice" data-palette-agent="new"><strong>New agent</strong><small>Set model, role, and prompt</small></button>
         ${(catalog.savedAgents || []).map(paletteAgent).join("")}
       </section><section class="automation-palette" aria-label="Tools"><h4>Tools</h4><p>Open a plugin to choose a tool.</p>
       <label class="automation-tool-search">Search plugins, tools, or operations<input type="search" data-tool-search value="${escapeHtml(paletteState.query || "")}" placeholder="Search plugins or tools" autocomplete="off"></label>
       <div data-automation-tool-results>${renderAutomationToolResults(catalog, paletteState)}</div>
-      <button type="button" data-action="move-to-slot" hidden>Move selected step here</button></section>
-      </div><section class="automation-canvas" aria-label="Workflow">${renderAutomationTimeline(definition, { editable: true, selectedNodeId: snapshot.selectedNodeId, inspectorMarkup, catalog })}</section></div>`}
+    </section>
+  </aside>`;
+}
+
+function renderWorkflow(snapshot, catalog, paletteState, archived) {
+  const { body } = snapshot.draft.definition;
+  const selected = findAutomationNode(body, snapshot.selectedNodeId);
+  const producers = listAvailableAutomationProducers(body, snapshot.selectedNodeId);
+  const preview = archived ? "" : renderAutomationStepPreview(selected, catalog, producers);
+  const actions = `<div class="studio-canvas-actions">
+    <button type="button" class="workspace-action" data-action="add-step">${workspaceIcon("plus")}Add step</button>
+    <button type="button" class="workspace-action" data-action="toggle-panel" aria-label="Expand workflow" title="Expand workflow" aria-pressed="false">${workspaceIcon("expand")}</button>
+  </div>`;
+  return `<div class="automation-editor-layout view-tab-panel" id="studio-workflow-panel" role="tabpanel" aria-labelledby="studio-workflow-tab"${paletteState.tab === "settings" ? " hidden" : ""}>
+    <section class="automation-canvas" aria-label="Workflow">${renderAutomationTimeline(snapshot.draft.definition, {
+      editable: !archived, selectedNodeId: snapshot.selectedNodeId, actions, catalog,
+    })}</section>
+    ${archived ? "" : renderPalette(catalog, paletteState)}
+    ${preview ? `<aside id="studio-step-panel" aria-label="Selected step">${preview}</aside>` : ""}
+  </div>`;
+}
+
+export function renderAutomationEditor(snapshot, paletteState = {}) {
+  const definition = snapshot.draft?.definition;
+  if (!definition) return `<p class="automation-feedback" role="status">${escapeHtml(snapshot.error || "Loading draft…")}</p>`;
+  const catalog = snapshot.catalog || { operations: [], models: [], savedAgents: [] };
+  const current = snapshot.automations.find((item) => item.id === snapshot.selectedAutomationId);
+  const archived = current?.status === "archived" || Boolean(snapshot.draft?.archivedAt);
+  return `<div class="automation-workspace workspace-sheet" data-automation-view="editor">
+    ${renderStudioHeader(snapshot, paletteState.tab || "workflow")}
+    ${renderValidation(!archived && snapshot.validationVisible ? snapshot.validation : null)}
+    ${renderSettings(definition, catalog, archived, paletteState.tab === "settings")}
+    ${renderWorkflow(snapshot, catalog, paletteState, archived)}
   </div>`;
 }
 

@@ -1,13 +1,17 @@
 /** Two separate destructive actions; the controller owns final confirmation. */
 export function createRuntimeMaintenanceView(root, onReset) {
   root.innerHTML = `<section class="runtime-maintenance" aria-labelledby="runtimeMaintenanceTitle">
-    <h3 id="runtimeMaintenanceTitle">Reset runtime data</h3>
+    <h3 id="runtimeMaintenanceTitle">Data management</h3>
     <p data-maintenance-scope></p>
     <div class="runtime-maintenance-actions">
-      <div><button type="button" class="runtime-maintenance-delete" data-runtime-reset="sessions">Delete sessions</button>
-        <p>Includes uploaded files and SPARK chat history.</p></div>
-      <div><button type="button" class="runtime-maintenance-delete" data-runtime-reset="logs">Delete logs</button>
-        <p>Current runtime log and its rotated archives.</p></div>
+      <div>
+        <div><strong>Conversations</strong><p id="sessionsImpact">Includes uploads, attached schedules and ABot Spark chat history.</p></div>
+        <button type="button" class="workspace-action runtime-maintenance-delete" aria-describedby="sessionsImpact" data-runtime-reset="sessions">Delete sessions</button>
+      </div>
+      <div>
+        <div><strong>Runtime logs</strong><p id="logsImpact">Includes the current log and its rotated archives.</p></div>
+        <button type="button" class="workspace-action runtime-maintenance-delete" aria-describedby="logsImpact" data-runtime-reset="logs">Delete logs</button>
+      </div>
     </div>
     <p class="runtime-maintenance-status" role="status" aria-live="polite" data-maintenance-status></p>
   </section>`;
@@ -18,7 +22,7 @@ export function createRuntimeMaintenanceView(root, onReset) {
   return {
     render(snapshot) {
       root.hidden = !snapshot.available;
-      scope.textContent = `Selected environment: ${snapshot.environmentId || "—"}. Each action requires confirmation.`;
+      scope.textContent = `Changes apply to ${snapshot.environmentId || "the selected environment"}. Each deletion requires confirmation.`;
       status.textContent = snapshot.message;
       status.classList.toggle("error-text", snapshot.failed);
       for (const button of buttons) button.disabled = snapshot.pending || !snapshot.environmentId;

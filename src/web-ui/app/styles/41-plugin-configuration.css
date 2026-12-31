@@ -55,6 +55,37 @@
 .plugin-configuration-dialog h2 {
   margin: 0 0 1rem;
 }
+.plugin-configuration-dialog:has([data-plugin-configuration-body]) {
+  width: min(34rem, calc(100vw - 2rem));
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-lg);
+  line-height: 1.5;
+}
+.plugin-configuration-dialog:has([data-plugin-configuration-body]) h2 {
+  font-size: var(--font-size-4xl);
+  font-weight: 550;
+}
+[data-plugin-configuration-body] .plugin-configuration-fields {
+  margin: 0;
+  gap: 14px;
+}
+[data-plugin-configuration-body] legend { display: none; }
+[data-plugin-configuration-body] p { margin: 0; }
+[data-plugin-configuration-body] :is(input:not([type="checkbox"]), textarea, select) {
+  min-height: 36px;
+  padding-inline: 9px;
+  font-size: var(--font-size-lg);
+}
+[data-plugin-configuration-status] {
+  margin-top: 16px;
+  font-size: var(--font-size-md);
+}
+[data-plugin-configuration-status]:not(.error-text) { color: var(--muted); }
+[data-plugin-configuration-status] + .plugin-configuration-actions {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+[data-plugin-configuration-status] + .plugin-configuration-actions button { flex: none; }
 .plugin-configuration-actions {
   display: flex;
   justify-content: flex-end;

@@ -90,7 +90,10 @@ export class LocalRuntimeWebBackend {
       deliver: (item, signal) => desktop.send(item, signal),
     });
     this.notificationRoutes = new WebNotificationRoutes(this.notifications);
-    this.tableRoutes = new WebTableRoutes(id => this.environments.storageDirectory(id));
+    this.tableRoutes = new WebTableRoutes(
+      id => this.environments.storageDirectory(id),
+      id => this.environments.noteSharingProfiles(id),
+    );
     this.api = new LocalRuntimeApiRouter(
       resolvedOptions,
       this.environments,

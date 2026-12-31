@@ -53,10 +53,12 @@ test("provider switching retains the summary draft but local saves omit it", asy
   h.changeProvider("openai"); h.submit();
   h.inputReasoningSummary("detailed");
   h.click("back"); h.changeProvider("ollama"); h.submit();
+  h.chooseRoute("execution-agent-v1");
   expect(h.container.innerHTML).not.toContain('data-runtime-setup-field="reasoning-summary"');
   h.click("back"); h.changeProvider("openai"); h.submit();
   expect(h.container.innerHTML).toContain('<option value="detailed" selected>');
   h.click("back"); h.changeProvider("ollama"); h.submit();
+  h.chooseRoute("execution-agent-v1");
   h.inputModel("local-model");
   h.submit(); await h.ready();
   expect(h.submissions[0]).toMatchObject({ provider: "ollama" });

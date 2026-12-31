@@ -2,11 +2,27 @@ import { connectionManagementAction, connectionManagementLabel, dialogIntro, man
 import { createPhoneAuthorityPanel } from "./phone-authority.js";
 
 const markup = `<form novalidate>
-  <header><h2 id="socket-connection-title">ABot Socket</h2><button type="button" data-sc="close" aria-label="Close Socket connection settings">×</button></header>
+  <header><h2 id="socket-connection-title" data-sc="title">ABot Socket</h2><button type="button" data-sc="close" aria-label="Close Socket connection settings">×</button></header>
   <p data-sc="intro"></p>
+  <div data-sc="offer" hidden>
+    <a class="socket-app-link" href="https://apps.apple.com/il/app/abot-ai/id6833668881" target="_blank" rel="noopener noreferrer">
+      <img src="/favicon.svg" width="46" height="46" alt="">
+      <span><strong>ABot for iPhone</strong>View on the App Store</span>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"></path></svg>
+    </a>
+    <p>Remote access requires your own ABot Socket server. Connect this computer first, then pair your iPhone.</p>
+  </div>
   <div data-sc="import" hidden>
+    <div class="socket-setup-links">
+      <a href="https://www.npmjs.com/package/@abot-ai/socket" target="_blank" rel="noopener noreferrer">@abot-ai/socket on npm <span aria-hidden="true">↗</span></a>
+      <a href="https://github.com/Dorshitrit/abot-socket" target="_blank" rel="noopener noreferrer">GitHub <span aria-hidden="true">↗</span></a>
+    </div>
+    <div class="socket-setup-heading">
+      <h3>Connect this computer</h3>
+      <button type="button" class="socket-connection-input-mode" data-sc="input-mode">Enter manually</button>
+    </div>
     <div data-sc="json-fields">
-      <label>Setup file<input data-sc="file" type="file" accept=".json,application/json"></label>
+      <label>Setup file · runtime-connection.json<input data-sc="file" type="file" accept=".json,application/json"></label>
       <label>Or paste the setup JSON<input data-sc="paste" type="password" autocomplete="off" spellcheck="false" autocapitalize="none"></label>
     </div>
     <div data-sc="manual-fields" hidden>
@@ -14,7 +30,7 @@ const markup = `<form novalidate>
       <label>Runtime ID<input data-sc="runtime-id" type="text" autocomplete="off" spellcheck="false" autocapitalize="none" dir="ltr"></label>
       <label>Runtime token<input data-sc="runtime-token" type="password" autocomplete="off" spellcheck="false" autocapitalize="none" dir="ltr"></label>
     </div>
-    <button type="button" class="socket-connection-input-mode" data-sc="input-mode">Enter manually</button>
+    <p>Pair your phone separately with the same server.</p>
   </div>
   <dl data-sc="identity" hidden><div><dt>Local environment</dt><dd data-sc="local"></dd></div>
     <div><dt>Socket runtime ID</dt><dd data-sc="remote"></dd></div><div><dt>Server</dt><dd data-sc="origin"></dd></div></dl>
@@ -60,6 +76,12 @@ export function createSocketConnectionDialog({ documentRoot, client, getEnvironm
     dialog.addEventListener("submit", event => {
       event.preventDefault();
       if (!session || session.busy) return;
+      if (session.step === "offer") {
+        session.accepted = true;
+        show(session, "import");
+        fields.file.focus();
+        return;
+      }
       if (session.step === "import") void preview(session);
       else if (session.step === "confirm") void mutate(session, "connect");
       else if (session.step === "forget") void mutate(session, "forget");
@@ -87,6 +109,10 @@ export function createSocketConnectionDialog({ documentRoot, client, getEnvironm
     dialog.dataset.step = step;
     const paired = s.status?.source != null;
     const identity = step === "confirm" ? s.preview : s.status;
+    const offering = step === "offer";
+    fields.title.textContent = offering ? "Take ABot with you" : "ABot Socket";
+    fields.close.setAttribute("aria-label", offering ? "Close iPhone setup" : "Close Socket connection settings");
+    fields.offer.hidden = !offering;
     fields.intro.textContent = dialogIntro(step, s);
     fields.import.hidden = step !== "import";
     fields["json-fields"].hidden = Boolean(s.manual);
@@ -100,14 +126,15 @@ export function createSocketConnectionDialog({ documentRoot, client, getEnvironm
     if (fields.notice.textContent !== message) fields.notice.textContent = message;
     fields.notice.hidden = !message;
     fields.skip.hidden = !s.onboarding;
+    fields.skip.textContent = offering ? "Not now" : "Skip for now";
     fields.cancel.hidden = s.onboarding;
     fields.cancel.textContent = step === "manage" ? "Close" : "Cancel";
     fields.reload.hidden = step !== "error";
     fields.replace.hidden = !(step === "manage" && paired);
     fields.manage.hidden = fields.forget.hidden = fields.replace.hidden;
     fields.manage.textContent = connectionManagementLabel(s.status);
-    fields.primary.hidden = !["import", "confirm", "forget"].includes(step);
-    fields.primary.textContent = { import: "Review connection", confirm: "Connect", forget: "Forget locally" }[step] ?? "";
+    fields.primary.textContent = { offer: "Connect now", import: "Review connection", confirm: "Connect", forget: "Forget locally" }[step] ?? "";
+    fields.primary.hidden = !fields.primary.textContent;
     for (const k of ["file", "paste", "server-url", "runtime-id", "runtime-token", "input-mode", "primary", "replace", "forget", "manage", "reload"]) fields[k].disabled = s.busy;
     for (const key of ["cancel", "close", "skip"]) fields[key].disabled = Boolean(s.mutating);
     dialog.setAttribute("aria-busy", String(s.busy));
@@ -126,6 +153,13 @@ export function createSocketConnectionDialog({ documentRoot, client, getEnvironm
     fields.reload.focus();
   }
 
+  function initialConnectionStep(s) {
+    if (s.onboarding && s.status.source) return "skip";
+    if (s.status.source) return "manage";
+    if (s.onboarding && !s.accepted) return "offer";
+    return "import";
+  }
+
   async function load(s) {
     clearEntries();
     s.preview = s.bundle = null;
@@ -138,8 +172,10 @@ export function createSocketConnectionDialog({ documentRoot, client, getEnvironm
       if (connection?.localEnvironmentId !== s.environment || !Number.isSafeInteger(connection.revision)) throw new Error("invalid_status");
       s.status = connection;
       s.busy = false;
-      if (s.onboarding && connection.source) { close(); return; }
-      show(s, connection.source ? "manage" : "import");
+      const step = initialConnectionStep(s);
+      if (step === "skip") return close();
+      show(s, step);
+      if (step === "offer") fields.primary.focus();
     } catch (error) { if (current(s)) fail(s, error); }
   }
 
@@ -233,5 +269,5 @@ export function createSocketConnectionDialog({ documentRoot, client, getEnvironm
     show(session, status.source ? "manage" : "import");
   }
 
-  return { open, close, observe };
+  return { open, close, observe, isOfferingApp: () => session?.step === "offer" };
 }

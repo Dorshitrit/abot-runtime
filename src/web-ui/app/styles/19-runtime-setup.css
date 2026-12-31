@@ -271,10 +271,6 @@
   margin-top: 0;
 }
 
-.home-setup-active .home-workspace-body {
-  padding-top: clamp(24px, 5vh, 52px);
-}
-
 @media (max-width: 520px) {
   .runtime-setup-guide {
     padding: 22px 18px;
@@ -311,6 +307,48 @@
   gap: 16px;
   min-width: 0;
 }
+.runtime-managed-embedding,
+.runtime-managed-embedding-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.runtime-managed-embedding {
+  gap: 10px 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.runtime-managed-embedding-copy {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.runtime-managed-embedding-copy strong {
+  font-size: var(--font-size-md);
+  font-weight: 500;
+}
+
+.runtime-managed-embedding-copy .runtime-setup-feedback {
+  margin-top: 4px;
+}
+
+.runtime-managed-embedding-copy span {
+  white-space: nowrap;
+  margin-inline-start: 5px;
+  font-size: var(--font-size-xs);
+}
+
+.runtime-managed-embedding-actions .runtime-setup-inline-action {
+  padding-inline: 12px;
+}
+
+.runtime-managed-embedding-actions [data-runtime-setup-action="embedding-refresh-managed"] {
+  min-inline-size: 7.4em;
+}
+
 .runtime-setup-field select {
   width: 100%;
   min-width: 0;
@@ -406,3 +444,45 @@
   padding: 0;
   flex: 0 0 1rem;
 }
+
+.setup-tables, .setup-tables-group {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  font-size: var(--font-size-md);
+}
+.setup-tables-group {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.setup-tables-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  overflow-wrap: anywhere;
+}
+.setup-tables-row strong { font-weight: 500; }
+.setup-tables .plugin-capability-switch { margin: 0; }
+.setup-tables .runtime-setup-inline-action { min-height: 32px; padding: 6px 12px; }
+.setup-tables summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: var(--font-size-sm);
+}
+.setup-tables details[open] summary { margin-bottom: 10px; }
+.setup-tables textarea {
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--control-bg);
+  color: var(--text);
+  font: inherit;
+  line-height: 1.5;
+}
+.setup-tables textarea[aria-invalid="true"] { border-color: var(--danger); }
+.setup-tables label:has(textarea[aria-invalid="true"]) small { color: var(--danger); }

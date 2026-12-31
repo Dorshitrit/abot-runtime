@@ -10,7 +10,7 @@ import { createAppEventBindings } from "../../web-ui/app/controllers/app-event-b
 import { createWorkspaceShellHarness } from "./support/workspace-shell-harness.js";
 import { createHomeWidgetsHarness } from "./support/home-widgets-harness.js";
 
-const capture = vi.hoisted(() => ({ manager: null as any, guide: null as any }));
+const capture = vi.hoisted(() => ({ manager: null as any, guide: null as any, setup: null as any }));
 vi.mock("../../web-ui/app/components/system-host/manager.js", () => ({
   createSystemHostConnectionManager: () => capture.manager,
 }));
@@ -18,7 +18,7 @@ vi.mock("../../web-ui/app/components/system-host/setup-notice.js", () => ({
   createSystemHostSetupNotice: () => ({ render: vi.fn(), dispose: vi.fn() }),
 }));
 vi.mock("../../web-ui/app/components/runtime-setup-guide.js", () => ({
-  createRuntimeSetupGuide: () => capture.guide,
+  createRuntimeSetupGuide: (options: unknown) => { capture.setup = options; return capture.guide; },
 }));
 vi.mock("../../web-ui/app/components/runtime-setup/bridge-guide.js", () => ({
   createBridgeSetupGuide: () => capture.guide,
@@ -35,7 +35,7 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-function fixture() {
+function fixture(runtimeClient = {}, onSetupApplied = vi.fn()) {
   const workspace = createWorkspaceShellHarness();
   const shell = createWorkspaceShell(workspace);
   const environmentSelect = Object.assign(new EventTarget(), { value: "env-a" });
@@ -80,7 +80,7 @@ function fixture() {
   let computer: ReturnType<typeof createComputerAccessFeature>;
   const featureOptions = {
     dom: dom as never, shell, state,
-    runtimeClient: {} as never,
+    runtimeClient: runtimeClient as never, onSetupApplied,
     selectedEnvironmentId: () => environmentSelect.value,
     reloadModels: vi.fn(), reloadCatalog: vi.fn(), setMessageStatus: vi.fn(),
     onStateChange: () => computer?.runtimeAvailabilityChanged(),
@@ -116,6 +116,23 @@ function fixture() {
 afterEach(() => vi.clearAllMocks());
 
 describe("onboarding access across construction and environment changes", () => {
+  test("refreshes the initial System status only when the selected environment is activated", async () => {
+    const apply = vi.fn(async () => ({ activation: { status: "ready" } }));
+    const refresh = vi.fn();
+    const f = fixture({ applyRuntimeConfiguration: apply }, refresh);
+    f.state.config = { backend: "runtime" };
+    f.onboarding.controller.applyCatalog(recoveryCatalog);
+    await capture.setup.applySetup();
+    expect(apply).toHaveBeenCalledWith("env-a");
+    expect(refresh).toHaveBeenCalledOnce();
+    apply.mockResolvedValueOnce({ activation: { status: "restart_required" } });
+    await capture.setup.applySetup();
+    const stale = capture.setup.applySetup();
+    f.dom.environmentSelect.value = "env-b";
+    await stale;
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
   test("construction blocks computer access before binding or backend metadata", async () => {
     const f = fixture();
     expect(f.state.config).toBeNull();

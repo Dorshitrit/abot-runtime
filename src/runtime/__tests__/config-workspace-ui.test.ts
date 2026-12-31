@@ -178,7 +178,7 @@ describe("config workspace ui behavior", () => {
 
     expect(supervisor).toMatchObject({
       policy: "supervisor-worker-v1",
-      label: "Supervisor",
+      label: "Supervisor Agent",
       implicit: true,
       supported: true,
     });

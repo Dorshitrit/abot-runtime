@@ -61,7 +61,8 @@ test.each([false, true])("approval resume keeps Notes out of history after acces
       runtimeDirectory: f.config.paths.runtimeDir, environmentId: f.config.runtimeId, withLock: withFileLock,
     });
     await db.changeAccess({ enabled: true, expectedRevision: 0 });
-    await db.change({ kind: "notes", requestId: "initial", expectedRevision: 0, details });
+    await db.change({ kind: "notes", requestId: "initial", expectedRevision: 0, details,
+      preferences: { firstName: "PersonalMarker", timeZone: "Pacific/Marquesas" } });
     await owner.call("sessions.getOrCreateSession", [sessionId], peer);
     await owner.call("sessions.updateSessionTitle", [sessionId, "Existing chat"], peer);
     const outcome = await owner.call("request.run", [{
@@ -70,6 +71,7 @@ test.each([false, true])("approval resume keeps Notes out of history after acces
     }, { durableApprovals: true, approvalAvailable: true }], peer);
     expect(outcome).toMatchObject({ kind: "awaiting_approval" });
     const beforeResume = script.invoke.mock.calls.length;
+    expect(JSON.stringify(script.invoke.mock.calls[0]![0].messages)).toContain("PersonalMarker");
     expect(JSON.stringify(script.invoke.mock.calls.at(-1)![0].format)).toContain("search_local_data");
     expect(JSON.stringify(script.invoke.mock.calls[2]![0].messages)).toContain(details);
     expect(await db.query({ kind: "notes" })).toMatchObject({ notes: "New summary" });
@@ -86,8 +88,10 @@ test.each([false, true])("approval resume keeps Notes out of history after acces
     // The unrelated marker can resume, but only one search source is still authorized.
     const resumed = script.invoke.mock.calls[beforeResume]![0];
     expect(resumed.modelStep).toBe("execution.decision");
+    expect(JSON.stringify(resumed.messages)).not.toMatch(/PersonalMarker|Pacific\/Marquesas/);
     expect(JSON.stringify(resumed.format)).not.toContain("search_local_data");
     const session = await owner.call("sessions.getSessionById", [sessionId], peer) as SessionRecord;
+    expect(JSON.stringify(session.messages)).not.toContain("PersonalMarker");
     const history = projectExecutionHistoryContent(session.messages.at(-1)!);
     expect(history).toContain("Reusable marker");
     expect(history).toContain("read_tables");

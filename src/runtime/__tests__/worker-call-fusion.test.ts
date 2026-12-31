@@ -114,7 +114,11 @@ test("default SUPER assesses evidence and selects once, then discloses controls 
       } });
     }
     expect(input.modelStep).toBe(MODEL_STEPS.CAPABILITY_CONTROLS);
-    expect(input.onToken).toBeUndefined();
+    // Controls observe the start of content, but never apply the worker selection cutoff.
+    const item = { capabilityId: descriptor.capabilityId, intent: "Read.", selectionControls: { start: 10_000 } };
+    input.onToken?.(JSON.stringify({ decision: { selection: { invocations: Array(8).fill(item) } } }));
+    input.onThinking?.("late reasoning ".repeat(300));
+    expect(input.abortSignal.aborted).toBe(false);
     expect(JSON.stringify(input.messages)).toContain(operationObjective);
     expect(JSON.stringify(input.messages)).toContain("Observe the remaining requested range.");
     return output({ action: "invoke_capability", controls: { start: 10_000 } });

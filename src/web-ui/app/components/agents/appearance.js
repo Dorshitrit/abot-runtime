@@ -10,7 +10,10 @@ export function agentColor(agent) {
   return Object.hasOwn(AGENT_COLORS, key) ? AGENT_COLORS[key] : AGENT_COLORS.blue;
 }
 export function renderAgentPortrait(agent) {
-  return `<span class="agents-orb" aria-hidden="true" style="--agent-color:${agentColor(agent)}">
+  return renderAgentOrb(agentColor(agent));
+}
+export function renderAgentOrb(color) {
+  return `<span class="agents-orb" aria-hidden="true" style="--agent-color:${attr(color)}">
     <span class="agents-eyes"><span></span><span></span></span>
   </span>`;
 }

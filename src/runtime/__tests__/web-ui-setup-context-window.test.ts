@@ -20,6 +20,7 @@ describe("model context window in setup", () => {
     await harness.open();
     harness.changeProvider("ollama");
     harness.submit();
+    harness.chooseRoute("execution-agent-v1");
     expect(harness.fields["context-window"].value).toBe("65536");
     harness.inputModel("test-model");
     harness.inputContextWindow("131072");
@@ -44,6 +45,7 @@ describe("model context window in setup", () => {
       await harness.open();
       harness.changeProvider("ollama");
       harness.submit();
+      harness.chooseRoute("execution-agent-v1");
       harness.inputModel("test-model");
       harness.inputContextWindow(value);
       harness.submit();
@@ -91,6 +93,7 @@ describe("model context window in setup", () => {
       }),
     });
     await harness.wizard.open({ providerId: "local" });
+    harness.chooseRoute("execution-agent-v1");
     expect(harness.field("context-window")?.value).toBe("65536");
     harness.input("model-id", "test-model");
     harness.input("context-window", "131072");
@@ -108,6 +111,7 @@ describe("model context window in setup", () => {
       profileId: "test-model",
       model: "test-model",
       providerId: "local",
+      executionPolicy: "execution-agent-v1",
       contextWindowTokens: 131072,
     });
     expect(harness.dependencies.applySetup).toHaveBeenCalledOnce();
@@ -118,6 +122,7 @@ describe("model context window in setup", () => {
     async (value) => {
       const harness = createModelWizardHarness();
       await harness.wizard.open({ providerId: "local" });
+      harness.chooseRoute("execution-agent-v1");
       harness.input("model-id", "test-model");
       harness.input("context-window", value);
       harness.click("next");
@@ -136,6 +141,7 @@ describe("model context window in setup", () => {
     await harness.wizard.open();
     harness.choose("new:ollama");
     harness.click("next");
+    harness.chooseRoute("execution-agent-v1");
     expect(harness.field("context-window")?.value).toBe("32768");
     harness.input("model-id", "test-model");
     harness.click("next");

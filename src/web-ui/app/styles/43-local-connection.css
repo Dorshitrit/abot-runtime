@@ -1,0 +1,44 @@
+.model-setup-wizard [data-local-manual] {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.model-setup-wizard [data-local-manual]:not([hidden]) {
+  display: grid;
+  gap: 16px;
+}
+.model-setup-wizard [data-chat-catalog]:empty {
+  display: none;
+}
+
+.model-setup-wizard .runtime-provider-options:has([value="managed:llamacpp"]) {
+  gap: 6px;
+}
+.model-setup-wizard .runtime-provider-options:has([value="managed:llamacpp"]) .runtime-provider-option {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+.model-setup-wizard .runtime-provider-option:has([value="managed:llamacpp"]) .model-provider-icon {
+  color: var(--accent);
+}
+.model-setup-wizard .runtime-provider-options:has([value="managed:llamacpp"]) .runtime-provider-option:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.model-setup-wizard .runtime-provider-options:has([value="managed:llamacpp"]) .runtime-provider-copy {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+.model-setup-wizard .runtime-provider-copy small {
+  line-height: 1.35;
+}
+@container model-setup (min-width: 500px) {
+  .model-setup-wizard [data-local-manual] > .runtime-setup-field {
+    grid-template-columns: var(--setup-columns);
+  }
+  .model-setup-wizard [data-local-manual] > .runtime-setup-field > small {
+    grid-column: 2;
+  }
+}

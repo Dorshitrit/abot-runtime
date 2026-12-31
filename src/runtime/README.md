@@ -824,6 +824,20 @@ mappings or the default timeout. A model profile calibration slot may override
 Call sites use the shared model-step registry rather than inferring behavior
 from step-name prefixes.
 
+Only providers declaring `streamsFullReasoning` get loop detection before the
+first content delta. Five adjacent windows of 100 sliding five-word sequences
+must each contain at least 40 repeats. Touching JSON objects (`}{`) also trigger
+on eight identical shapes, or 16 with the same sole object-valued key and at least
+eight repeat occurrences within that window. Shapes keep keys, types and array
+positions. Separators, invalid JSON, >16,384 UTF-16 units or >64 levels break a run.
+A cutoff discards the response and shares one replacement with disconnects and
+repeated array output, keeping settings and the step deadline. Only an Execution
+Agent decision retry after a reasoning loop adds a transient system instruction
+to plan at most two steps and choose the first action without a Planner call.
+If it cannot be admitted, or for other replacements, messages stay unchanged.
+Cancellation and steering take precedence. Loop diagnostics contain counts and
+elapsed time without reasoning text.
+
 SUPER uses the Worker plan parser in `supervisor.decision`. Direct and planned
 assignments preserve the first occurrence of each catalog group ID in order.
 Unknown groups, invalid values and extra scope fields fail validation.

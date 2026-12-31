@@ -112,9 +112,21 @@ test("Home presence follows the attended agent independently of its ordinary cha
   f.setFocus(true); f.page.dispatchEvent(new Event("focus"));
   f.setAgent("agent-b"); f.presence.changed();
   expect(f.send).toHaveBeenLastCalledWith({ type: "notification_presence", environment: "prod", agentId: "agent-b", active: true });
-  f.setWorkspace("chat"); f.presence.changed();
+  f.setWorkspace("chat"); f.setAgent(""); f.presence.changed();
   expect(f.send).toHaveBeenLastCalledWith({ type: "notification_presence", environment: "prod", sessionId: "session-a", active: true });
   f.setWorkspace("home"); f.setAgent(""); f.presence.changed();
   expect(f.send.mock.lastCall?.[0].active).toBe(false);
+  f.presence.dispose();
+});
+
+test.each(["spaces", "schedules", "chat"])("an attended floating agent owns presence in %s only while visible", workspace => {
+  vi.useFakeTimers();
+  const f = fixture();
+  f.setWorkspace(workspace);
+  f.presence.bind();
+  f.setAgent("agent-a"); f.presence.changed();
+  expect(f.send).toHaveBeenLastCalledWith({ type: "notification_presence", environment: "prod", agentId: "agent-a", active: true });
+  f.setAgent(""); f.presence.changed();
+  expect(f.send).toHaveBeenLastCalledWith({ type: "notification_presence", environment: "prod", sessionId: "session-a", active: workspace === "chat" });
   f.presence.dispose();
 });

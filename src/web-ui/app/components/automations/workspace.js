@@ -10,6 +10,7 @@ import { createAutomationRunHistoryControls } from "./run-history-controls.js";
 import { findAutomationPosition } from "../../lib/automation-graph-position.js";
 import { canWrapAutomationSequence } from "../../lib/automation-parallel-depth.js";
 import { createAutomationTimelineCamera } from "./timeline-camera.js";
+import { createStudioViews } from "./editor-views.js";
 import { createAutomationLiveView } from "./live-view.js";
 import { createAutomationConfirmations, createAutomationDestructiveCommands } from "./confirmation-actions.js";
 import { createAutomationWorkspaceNavigation } from "./workspace-navigation.js";
@@ -62,15 +63,13 @@ export function createAutomationsWorkspace({
   let permissionDialog = null;
   let paletteQuery = "";
   let paletteSelectedTool = "";
-  let detailsCollapsed = false;
   let activeLibraryTab = "studio";
   let showArchived = false;
   let renderedNodeId = current.selectedNodeId || "";
   const stepEditor = createAutomationStepEditorDialog({ root, actions, documentRoot,
     onAction: (name) => command[name]?.() });
-  const camera = createAutomationTimelineCamera(root, {
-    isEditing: () => Boolean(current.selectedNodeId) || stepEditor.isOpen(),
-  });
+  const camera = createAutomationTimelineCamera(root);
+  const views = createStudioViews(root, camera, closePalette);
   const liveView = createAutomationLiveView(root);
   const runHistory = createAutomationRunHistoryControls({ root, actions });
   const confirmationScope = { actions, getCurrent: () => current, getEditRevision: () => editRevision };
@@ -114,15 +113,41 @@ export function createAutomationsWorkspace({
     }
   }
 
-  function updateDetailsVisibility() {
-    const details = root.querySelector("#automation-editor-details");
-    const toggle = root.querySelector('[data-action="toggle-details"]');
-    if (!details || !toggle) return;
-    details.hidden = detailsCollapsed;
-    root.querySelector(".automation-definition-panel").dataset.detailsCollapsed = String(detailsCollapsed);
-    toggle.setAttribute("aria-expanded", String(!detailsCollapsed));
-    toggle.querySelector("[data-details-label]").textContent = detailsCollapsed
-      ? "Expand details" : "Collapse details";
+  function selectEditorTab(name) {
+    if (!current.selectedRunId && views.tab === name) return;
+    return navigation.leave(async () => {
+      const id = current.selectedAutomationId;
+      if (current.selectedRunId && !await actions.openRoute(id, "")) return;
+      if (current.selectedAutomationId !== id || current.selectedRunId) return;
+      views.select(name);
+      render(actions.snapshot());
+      root.querySelector(`[id="studio-${name}-tab"]`)?.focus({ preventScroll: true });
+    });
+  }
+
+  function openPalette(location = null) {
+    if (!stepEditor.prepareLeave()) return;
+    insertion = location;
+    markInsertion();
+    views.showPalette(true, Boolean(location && current.selectedNodeId));
+  }
+
+  function closePalette() {
+    insertion = null;
+    markInsertion();
+    views.showPalette(false);
+  }
+
+  function revealStep() {
+    camera.revealNode(renderedNodeId);
+    const dock = root.querySelector('[id="studio-step-panel"]');
+    if (dock && !stepEditor.isOpen()) stepEditor.open(null, dock);
+  }
+
+  function renderSelectedView(snapshot) {
+    if (!snapshot.selectedAutomationId) return renderAutomationList(snapshot, { archived: showArchived });
+    if (snapshot.selectedRunId) return renderAutomationRun(snapshot);
+    return renderAutomationEditor(snapshot, { tab: views.tab, query: paletteQuery, selectedToolName: paletteSelectedTool });
   }
 
   function render(snapshot) {
@@ -142,24 +167,29 @@ export function createAutomationsWorkspace({
     const sameEditor = snapshot.selectedAutomationId === current.selectedAutomationId && !snapshot.selectedRunId;
     const viewChanged = !liveView.isCurrent(viewIdentity);
     const historyHadFocus = documentRoot.activeElement?.matches?.("[data-select-run]");
-    if (viewChanged) { paletteQuery = ""; paletteSelectedTool = ""; insertion = null; detailsCollapsed = false; camera.resetState(); }
+    if (viewChanged) { paletteQuery = ""; paletteSelectedTool = ""; insertion = null; views.reset(); camera.resetState(); }
     else camera.capture();
     const retainedDefinition = definitionDirty && sameEditor
       ? root.querySelector("[data-automation-definition-form]") : null;
     current = snapshot;
     renderedNodeId = snapshot.selectedNodeId || "";
     if (snapshot.selectedAutomationId) activeLibraryTab = "studio";
-    const markup = !snapshot.selectedAutomationId ? renderAutomationList(snapshot, { archived: showArchived })
-      : snapshot.selectedRunId ? renderAutomationRun(snapshot)
-        : renderAutomationEditor(snapshot, { query: paletteQuery, selectedToolName: paletteSelectedTool });
+    const nodeChanged = renderedNodeId !== previousNodeId;
+    if (nodeChanged) insertion = null;
+    if (views.tab === "settings" && renderedNodeId && nodeChanged) views.select("workflow");
+    const markup = renderSelectedView(snapshot);
+    const focus = documentRoot.activeElement;
     const changed = liveView.update(viewIdentity, renderAutomationLibraryTabs(snapshot, markup, activeLibraryTab));
-    if (changed && retainedDefinition) root.querySelector("[data-automation-definition-form]")?.replaceWith(retainedDefinition);
+    if (changed && retainedDefinition) {
+      root.querySelector("[data-automation-definition-form]")?.replaceWith(retainedDefinition);
+    }
+    if (changed && retainedDefinition?.contains(focus)) focus.focus({ preventScroll: true });
     runHistory.sync(snapshot, { viewChanged, focus: historyHadFocus });
     markInsertion();
-    updateDetailsVisibility();
+    views.sync(nodeChanged);
+    stepEditor.mount(focus);
     camera.restore();
-    if (snapshot.selectedNodeId && snapshot.selectedNodeId !== previousNodeId && !stepEditor.isOpen())
-      camera.revealNode(snapshot.selectedNodeId);
+    if (renderedNodeId && nodeChanged && !snapshot.selectedRunId) revealStep();
     root.setAttribute("aria-busy", String(snapshot.loading || Boolean(snapshot.mutation)));
   }
 
@@ -200,7 +230,7 @@ export function createAutomationsWorkspace({
     const parentSequenceId = location?.parentSequenceId || rootSequence.id;
     const index = location?.index ?? rootSequence.children.length;
     const saved = await actions.mutateDraft({ kind: "add_node", parentSequenceId, index, nodeWithoutId });
-    if (saved) { insertion = null; markInsertion(); }
+    if (saved) closePalette();
   }
 
   function selectedPosition() {
@@ -222,7 +252,7 @@ export function createAutomationsWorkspace({
       kind: "move_node", nodeId: current.selectedNodeId,
       parentSequenceId: insertion.parentSequenceId, index: insertion.index,
     });
-    if (moved) { insertion = null; markInsertion(); }
+    if (moved) closePalette();
   }
 
   async function wrapParallel() {
@@ -301,10 +331,14 @@ export function createAutomationsWorkspace({
     "show-full-step-output": () => actions.showFullStepOutput(),
     refresh: () => actions.refresh(), create: () => actions.create(),
     describe: () => actions.openAuthoringChat(current.selectedAutomationId, current.draft?.revision),
+    templates: () => selectLibraryTab("templates", true),
     back: () => navigation.leave(() => actions.openRoute("", "")),
     "save-draft": saveDefinition,
     "edit-step": () => stepEditor.open(root.querySelector('[data-action="edit-step"]')),
-    "toggle-details": () => { detailsCollapsed = !detailsCollapsed; updateDetailsVisibility(); },
+    "show-settings": () => selectEditorTab("settings"),
+    "add-step": () => openPalette(),
+    "close-palette": closePalette,
+    "toggle-panel": views.togglePanel,
     "save-agent": () => { if (requireSavedGraph()) return actions.saveAgent(); },
     validate: () => { if (requireSavedGraph()) return actions.validate(); },
     publish: async () => {
@@ -315,11 +349,11 @@ export function createAutomationsWorkspace({
     run: () => { if (requireSavedGraph()) return actions.startRun(); },
     "toggle-active": () => current.automations.find((item) => item.id === current.selectedAutomationId)?.status === "active"
       ? actions.setActive(false) : openPermissionDialog("activate"),
-    "show-runs": () => navigation.leave(() => {
+    "show-runs": () => {
       const runId = current.runs[0]?.id || current.lastViewedRunId;
-      return runId ? actions.openRun(runId) : notify("No runs yet.");
-    }),
-    editor: () => navigation.leave(() => actions.openRoute(current.selectedAutomationId, "")),
+      return runId ? navigation.leave(() => actions.openRun(runId)) : notify("No runs yet.");
+    },
+    editor: () => selectEditorTab("workflow"),
     stop: () => actions.stopRun(),
     "open-chat-run": () => actions.showChatRun(current.selectedRunId),
     "move-up": () => moveStep(-1), "move-down": () => moveStep(1),
@@ -340,7 +374,9 @@ export function createAutomationsWorkspace({
   });
   root.addEventListener("click", (event) => {
     const element = event.target.closest("button");
-    if (!element || !root.contains(element)) return;
+    if (!element || !root.contains(element) || element.closest(".automation-step-dialog")) return;
+    if (element.dataset.cameraKey) { camera.keyboard({ key: element.dataset.cameraKey }); return; }
+    if (element.dataset.studioTab && element.getAttribute?.("aria-selected") === "true") return;
     if (element.dataset.automationListFilter) {
       showArchived = element.dataset.automationListFilter === "archived";
       render(actions.snapshot());
@@ -371,11 +407,7 @@ export function createAutomationsWorkspace({
       return;
     }
     if (element.dataset.insertParent !== undefined) {
-      insertion = { parentSequenceId: element.dataset.insertParent, index: Number(element.dataset.insertIndex) };
-      markInsertion();
-      const moveButton = root.querySelector('[data-action="move-to-slot"]');
-      moveButton.hidden = !current.selectedNodeId;
-      (current.selectedNodeId ? moveButton : root.querySelector("[data-palette-agent]"))?.focus();
+      openPalette({ parentSequenceId: element.dataset.insertParent, index: Number(element.dataset.insertIndex) });
       return;
     }
     if (element.dataset.paletteSelectTool !== undefined) {
@@ -393,8 +425,7 @@ export function createAutomationsWorkspace({
   });
   root.addEventListener("wheel", (event) => {
     const viewport = event.target.closest("[data-camera-viewport]");
-    if (!viewport || !root.contains(viewport) || event.shiftKey ||
-        event.target.closest(".automation-inline-inspector-frame")) return;
+    if (!viewport || !root.contains(viewport) || event.shiftKey) return;
     if (camera.wheel(event)) event.preventDefault();
   }, { passive: false });
   root.addEventListener("keydown", (event) => {

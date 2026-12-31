@@ -31,9 +31,14 @@ describe("automation template gallery", () => {
     const card = sections[0]!.querySelector('[data-template-id="research"]')!;
     expect(card.attributes.get("aria-label")).toBe("Use Research desk template");
     expect(card.querySelector(".automation-template-facts")!.textContent).toBe("8 steps3 agents1 parallel group");
-    expect(card.querySelectorAll(".automation-template-detail-item").map((item) => item.textContent))
-      .toEqual([...advanced.highlights, ...advanced.outputFiles]);
-    expect(card.querySelector(".automation-template-setup")!.textContent).toContain(advanced.setup);
+    const notes = card.closest(".automation-template-row")!.querySelector("details")!;
+    expect(notes.closest("[data-disclosure-id]")?.dataset.disclosureId).toBe("template-research");
+    expect(notes.querySelector("summary")?.textContent).toContain("Template details");
+    expect(notes.querySelectorAll(".automation-template-detail-item").map((item) => item.textContent))
+      .toEqual([...advanced.highlights, ...advanced.outputFiles, advanced.setup]);
+    expect(card.querySelector("details")).toBeNull();
+    expect(notes.closest("[data-template-id]")).toBeNull();
+    expect(notes.querySelector(".automation-template-setup")!.textContent).toContain(advanced.setup);
     expect(root.querySelectorAll("button")).toHaveLength(2);
     expect(card.querySelectorAll("button")).toHaveLength(0);
     expect(card.querySelectorAll("a")).toHaveLength(0);
@@ -49,7 +54,7 @@ describe("automation template gallery", () => {
     expect(legacy.querySelector(".automation-template-facts")!.textContent).toBe("2 steps");
     const unknown = root.querySelector('[data-template-id="unknown"]')!;
     expect(unknown.querySelector(".automation-template-facts")!.textContent).toBe("2 steps");
-    expect(unknown.querySelector(".automation-template-detail")).toBeNull();
+    expect(root.querySelector("details")).toBeNull();
     expect(unknown.querySelector(".automation-template-tools")!.textContent).toBe("");
     expect(gallery([advanced]).querySelector('[id="automation-templates-starter-title"]')).toBeNull();
   });
@@ -65,8 +70,8 @@ describe("automation template gallery", () => {
     expect(card.attributes.get("aria-label")).toBe(`Use ${dangerous} template`);
     expect(card.attributes.has("onclick")).toBe(false);
     expect(root.querySelector("img")).toBeNull();
-    expect(card.querySelectorAll(".automation-template-detail-item").map((item) => item.textContent))
-      .toEqual([dangerous, dangerous]);
+    expect(root.querySelectorAll(".automation-template-detail-item").map((item) => item.textContent))
+      .toEqual([dangerous, dangerous, dangerous]);
     expect(card.querySelector(".automation-template-description")!.textContent).toBe(dangerous);
   });
 

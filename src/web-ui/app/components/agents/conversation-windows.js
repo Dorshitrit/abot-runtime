@@ -1,5 +1,5 @@
-/** Position chats within Home independently of the timeline and pinned controls. */
-export function createConversationWindows({ root, layer, windows, viewport, anchorFor }) {
+/** Position chats within Home or over the workspace beside the rail. */
+export function createConversationWindows({ root, layer, windows, viewport, anchorFor, onExpansionChange = () => {} }) {
   const content = root.closest(".home-workspace-content");
   const body = root.closest(".home-workspace-body");
   let active = false;
@@ -39,10 +39,11 @@ export function createConversationWindows({ root, layer, windows, viewport, anch
   }
 
   function layout() {
-    if (!active || !windows.size || !content.clientWidth) return;
-    const area = body.getBoundingClientRect();
+    if (!active || !windows.size) return;
+    const overlay = root.hasAttribute("data-agent-overlay");
+    const area = (overlay ? root : body).getBoundingClientRect();
     if (!area.width || !area.height) return;
-    const inRail = root.offsetHeight === 0;
+    const inRail = overlay || root.offsetHeight === 0;
     // Only the initial position of inline chats depends on the scroller.
     // Moving or maximizing a chat uses all of Home, including the dock.
     const gap = parseFloat(viewport.getComputedStyle(content).rowGap) || 0;
@@ -81,6 +82,7 @@ export function createConversationWindows({ root, layer, windows, viewport, anch
       expand.title = entry.expanded ? "Restore conversation" : "Expand conversation";
       header.tabIndex = entry.expanded ? -1 : 0;
       layout();
+      onExpansionChange();
       if (pinned) log.scrollTop = log.scrollHeight;
       if (anchor) log.scrollTop += anchor.getBoundingClientRect().top - log.getBoundingClientRect().top - offset;
     });
@@ -117,7 +119,7 @@ export function createConversationWindows({ root, layer, windows, viewport, anch
   return {
     attach(entry) {
       installMovement(entry);
-      if (!root.offsetHeight) return layout();
+      if (!root.offsetHeight || root.hasAttribute("data-agent-overlay")) return layout();
       const bottom = root.getBoundingClientRect().bottom - content.getBoundingClientRect().top;
       const gap = parseFloat(viewport.getComputedStyle(content).rowGap) || 0;
       const shortage = bottom + gap + 320 - content.clientHeight;

@@ -53,6 +53,9 @@ export function serverAlias(value: unknown): string {
   if (typeof value !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/u.test(value)) return invalid();
   return value;
 }
+export function hasChatOnlyFiles(model: Pick<ServerModel, "templatePath" | "projectorPath">): boolean {
+  return Boolean(model.templatePath || model.projectorPath);
+}
 const modelFields = ["alias", "modelPath", "contextTokens", "gpuLayers"];
 const optionalFields = ["templatePath", "templateSha256", "projectorPath"];
 function model(value: unknown, embedding = false): ServerChatModel | ServerEmbedding {
@@ -73,7 +76,7 @@ function model(value: unknown, embedding = false): ServerChatModel | ServerEmbed
     return { ...result, parallelSlots: integer(entry.parallelSlots, 1, 8) };
   }
   if (!["mean", "cls", "last"].includes(String(entry.pooling))) return invalid();
-  if (result.templatePath || result.projectorPath) return invalid();
+  if (hasChatOnlyFiles(result)) return invalid();
   return { ...result, port: integer(entry.port, 1024, 65535),
     batchTokens: integer(entry.batchTokens, 1, result.contextTokens), pooling: entry.pooling as ServerEmbedding["pooling"] };
 }

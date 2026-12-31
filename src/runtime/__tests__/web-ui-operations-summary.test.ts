@@ -16,6 +16,8 @@ function harness() {
   const dom = {
     runtimeStatus: { innerHTML: "", textContent: "" },
     runtimeLogs: { textContent: "" },
+    runtimeLogInfo: { textContent: "" },
+    operationsEnvironment: { textContent: "", title: "" },
     healthStatus: { innerHTML: "", textContent: "" },
   };
   const client = {
@@ -67,6 +69,37 @@ test("existing reads expose loading then contextual metrics without another fetc
   expect(h.client.getRuntimeStatus).toHaveBeenCalledExactlyOnceWith("dev");
   expect(h.client.getRuntimeLogs).toHaveBeenCalledExactlyOnceWith(100, "dev");
   expect(h.client.getSystemHealth).toHaveBeenCalledExactlyOnceWith();
+});
+
+test("System renders the selected environment and escaped diagnostics alongside global health", async () => {
+  const h = harness();
+  h.client.getRuntimeStatus.mockResolvedValueOnce({
+    source: "local", status: { uptimeMs: 90_061_000, config: { traceFile: "<trace>" } },
+  });
+  await h.load.runtime();
+  await h.load.health();
+  expect(h.dom.operationsEnvironment.textContent).toBe("dev");
+  expect(h.dom.runtimeStatus.innerHTML).toContain("1d 1h 1m 1s");
+  expect(h.dom.runtimeStatus.innerHTML).toContain("&lt;trace&gt;");
+  expect(h.dom.healthStatus.innerHTML).toContain("Healthy");
+  expect(h.dom.healthStatus.innerHTML).toContain("newer");
+  const health = h.dom.healthStatus.innerHTML;
+  h.select("prod");
+  h.controller.environmentChanged();
+  expect(h.dom.operationsEnvironment.textContent).toBe("prod");
+  expect(h.dom.healthStatus.innerHTML).toBe(health);
+  expect(h.client.getSystemHealth).toHaveBeenCalledOnce();
+});
+
+test("log details follow the latest read and clear together with the lines on failure", async () => {
+  const h = harness();
+  await h.load.logs();
+  expect(h.dom.runtimeLogInfo.textContent).toContain("Log file available · 2 lines");
+  expect(h.dom.runtimeLogs.textContent).toBe("first\nsecond");
+  h.client.getRuntimeLogs.mockRejectedValueOnce(new Error("offline"));
+  await h.load.logs();
+  expect(h.dom.runtimeLogInfo.textContent).toBe("");
+  expect(h.dom.runtimeLogs.textContent).toBe("offline");
 });
 
 test("missing successful payload fields remain unknown rather than healthy or zero", async () => {

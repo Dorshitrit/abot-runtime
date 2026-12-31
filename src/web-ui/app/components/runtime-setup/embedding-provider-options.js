@@ -8,7 +8,7 @@ export function isEmbeddingProviderType(type) {
 export function embeddingProviderOptions(providers) {
   const choices = providers.map((provider) => ({
     id: provider.id,
-    label: `${provider.id} · ${provider.type}`,
+    label: savedConnectionLabel(provider),
   }));
   for (const type of Object.keys(labels)) {
     if (
@@ -57,4 +57,37 @@ export function embeddingProviderAcceptsCredential(type, provider) {
   if (!provider) return true;
   if (provider.credentialConfigured === true) return true;
   return provider.requiresApiKey !== false;
+}
+
+function savedConnectionLabel(provider) {
+  const name = isEmbeddingProviderType(provider.type) ? labels[provider.type] : provider.type;
+  if (provider.id === provider.type) return `${name} · saved connection`;
+  return `${provider.id} · ${name}`;
+}
+
+export function usesLlamaConnectionCatalog(state, chatProvider) {
+  return state.provider === "llamacpp" && chatProvider === "llamacpp";
+}
+
+/** Never use IDs reported by one connection as suggestions on another server. */
+export function listedEmbeddingModels(state, chatProvider, getConnectionModels) {
+  if (!usesLlamaConnectionCatalog(state, chatProvider)) return state.models;
+  const matching = state.providers.some(({ id, type }) =>
+    id === state.provider && type === "llamacpp",
+  );
+  return matching ? getConnectionModels() : [];
+}
+
+export function resetEmbeddingProviderSelection(state, provider) {
+  state.provider = provider;
+  state.model = "";
+  state.modelSource = null;
+  state.models = [];
+  state.managedLlamaEmbedding = false;
+  state.useApiKey = false;
+  state.newProviderId = provider === "new:llamacpp"
+    ? suggestEmbeddingConnectionId(state.providers)
+    : "";
+  state.error = "";
+  state.message = "";
 }

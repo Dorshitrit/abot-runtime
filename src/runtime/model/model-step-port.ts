@@ -44,6 +44,8 @@ export type ModelStepInvocationInput<T> = Readonly<{
   format?: "json" | Record<string, unknown>;
   /** Local stream observer only. Never part of the model request or conversation. */
   streamRepetition?: StreamRepetitionPolicy;
+  /** Optional role guidance for the single replacement after a reasoning loop. */
+  reasoningRetryInstruction?: string;
   /** Attempt-local format repair; never persisted or projected into messages. */
   structuredOutputRepair?: ModelStructuredOutputRepair;
   /** A replacement starts fresh. A visible plain answer may instead retain its prefix. */

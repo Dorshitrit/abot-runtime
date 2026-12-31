@@ -467,7 +467,7 @@
       <main id="automationChatRunPanel" class="chat-panel automation-chat-run-panel" aria-label="Read-only automation run" hidden></main>
 
       <section id="automationsWorkspacePanel" class="workspace-page-panel automations-workspace-panel" aria-labelledby="automationsWorkspaceTitle" hidden>
-        <header class="workspace-page-header"><div class="workspace-page-heading"><p class="eyebrow">Build and run</p><h2 id="automationsWorkspaceTitle">ABot Studio</h2></div>
+        <header class="workspace-page-header"><div class="workspace-page-heading"><h2 id="automationsWorkspaceTitle">ABot Studio</h2></div>
           <button id="closeAutomationsWorkspaceButton" class="workspace-page-back" type="button">Back to chat</button></header>
         <div id="automationsRoot" class="workspace-page-body automations-workspace-body"></div>
       </section>
@@ -483,13 +483,10 @@
             <p class="eyebrow">Automations</p>
             <h2 id="schedulesWorkspaceTitle">Schedules</h2>
           </div>
-          <button
-            id="closeSchedulesWorkspaceButton"
-            class="workspace-page-back"
-            type="button"
-          >
-            Back to chat
-          </button>
+          <div class="toolbar-actions">
+            <button type="button" class="workspace-page-back" data-refresh-schedules>Refresh</button>
+            <button id="closeSchedulesWorkspaceButton" class="workspace-page-back" type="button">Back to chat</button>
+          </div>
         </header>
         <div
           id="schedulesRoot"
@@ -552,21 +549,23 @@
         <div class="workspace-page-body memory-workspace-body">
           <div class="config-dashboard memory-workspace-content">
             <nav
-              class="config-category-nav memory-workspace-nav"
+              class="view-tabs-list memory-workspace-nav"
               role="tablist"
               aria-label="Memory views"
             >
-              <button id="memoryMemoriesTab" class="config-category-tab active" type="button" role="tab"
+              <button id="memoryMemoriesTab" class="view-tab active" type="button" role="tab"
                 data-memory-tab="memories" aria-controls="memoryManagementRoot" aria-selected="true">
-                Memories <span data-memory-saved-count></span>
+                Memories <small data-memory-saved-count></small>
               </button>
-              <button id="memoryCandidatesTab" class="config-category-tab" type="button" role="tab"
+              <button id="memoryCandidatesTab" class="view-tab" type="button" role="tab"
                 data-memory-tab="candidates" aria-controls="memoryCandidatesRoot" aria-selected="false" tabindex="-1">
-                Candidates <span data-memory-candidates-count></span>
+                Candidates <small data-memory-candidates-count></small>
               </button>
-              <button id="memorySetupTab" class="config-category-tab" type="button" role="tab"
+              <button id="memorySetupTab" class="memory-setup-tab" type="button" role="tab"
                 data-memory-tab="setup" aria-controls="memorySetupRoot" aria-selected="false" tabindex="-1">
-                Setup
+                <span data-memory-settings-icon></span>Setup
+                <span class="memory-setup-state" data-memory-status></span>
+                <span data-memory-next-icon></span>
               </button>
             </nav>
             <div class="config-category-panels">
@@ -613,7 +612,7 @@
               type="button"
               aria-label="Refresh configuration"
             >
-              Refresh
+              Refresh<span class="operations-config-context"> config</span>
             </button>
             <button
               id="closeConfigWorkspaceButton"
@@ -635,94 +634,46 @@
           <div id="configDashboard" class="config-dashboard"></div>
           <section
             id="configOperationsSection"
-            class="config-operations-section"
-            aria-labelledby="configOperationsTitle"
+            class="workspace-sheet config-operations-section"
+            aria-label="System diagnostics"
             hidden
           >
-            <header class="config-operations-heading">
-              <h3 id="configOperationsTitle">Operations</h3>
-              <p>Inspect runtime state, recent logs, and system health.</p>
-            </header>
-            <div
-              class="operations-tabs"
-              role="tablist"
-              aria-label="Operations views"
-            >
-              <button
-                id="runtimeTabButton"
-                class="tab-button operations-tab-button active"
-                data-tab="runtime"
-                type="button"
-                role="tab"
-                aria-controls="runtimeTab"
-                aria-selected="true"
-              >
-                Runtime
-              </button>
-              <button
-                id="logsTabButton"
-                class="tab-button operations-tab-button"
-                data-tab="logs"
-                type="button"
-                role="tab"
-                aria-controls="logsTab"
-                aria-selected="false"
-              >
-                Logs
-              </button>
-              <button
-                id="healthTabButton"
-                class="tab-button operations-tab-button"
-                data-tab="health"
-                type="button"
-                role="tab"
-                aria-controls="healthTab"
-                aria-selected="false"
-              >
-                Health
-              </button>
+            <div class="view-tabs-bar">
+              <div class="view-tabs-list" role="tablist" aria-label="System views">
+                <button id="runtimeTabButton" class="view-tab operations-tab-button active" data-tab="runtime"
+                  type="button" role="tab" aria-controls="runtimeTab" aria-selected="true">Runtime</button>
+                <button id="logsTabButton" class="view-tab operations-tab-button" data-tab="logs"
+                  type="button" role="tab" aria-controls="logsTab" aria-selected="false" tabindex="-1">Logs</button>
+                <button id="healthTabButton" class="view-tab operations-tab-button" data-tab="health"
+                  type="button" role="tab" aria-controls="healthTab" aria-selected="false" tabindex="-1">Health</button>
+              </div>
+              <div class="operations-actions">
+                <span id="operationsEnvironment"></span>
+                <span class="operations-global-scope">All environments</span>
+                <button id="refreshRuntimeButton" type="button" class="workspace-link"
+                  aria-controls="runtimeStatus" aria-label="Refresh runtime status" title="Refresh runtime status"></button>
+                <button id="refreshLogsButton" type="button" class="workspace-link"
+                  aria-controls="runtimeLogs" aria-label="Load logs" title="Load logs" hidden><span>Load</span></button>
+                <button id="refreshHealthButton" type="button" class="workspace-link"
+                  aria-controls="healthStatus" aria-label="Refresh system health" title="Refresh system health" hidden></button>
+              </div>
             </div>
 
-            <section
-              id="runtimeTab"
-              class="tab-page operations-tab-page active"
-              role="tabpanel"
-              aria-labelledby="runtimeTabButton"
-            >
-              <div class="panel-toolbar">
-                <span>Runtime status</span
-                ><button id="refreshRuntimeButton" type="button">
-                  Refresh
-                </button>
-              </div>
-              <div id="runtimeStatus" class="runtime-card"></div>
+            <section id="runtimeTab" class="view-tab-panel operations-tab-page active"
+              role="tabpanel" aria-labelledby="runtimeTabButton" tabindex="0">
+              <div id="runtimeStatus"></div>
               <div id="runtimeMaintenance"></div>
             </section>
 
-            <section
-              id="logsTab"
-              class="tab-page operations-tab-page"
-              role="tabpanel"
-              aria-labelledby="logsTabButton"
-            >
-              <div class="panel-toolbar">
-                <span>Recent logs</span
-                ><button id="refreshLogsButton" type="button">Refresh</button>
-              </div>
-              <pre id="runtimeLogs" class="logs-view"></pre>
+            <section id="logsTab" class="view-tab-panel operations-tab-page"
+              role="tabpanel" aria-labelledby="logsTabButton" tabindex="0" hidden>
+              <p id="runtimeLogInfo" class="operations-log-info" role="status">Load up to 100 recent lines from the runtime log.</p>
+              <pre id="runtimeLogs" class="operations-log" aria-label="Recent logs" tabindex="0"></pre>
             </section>
 
-            <section
-              id="healthTab"
-              class="tab-page operations-tab-page"
-              role="tabpanel"
-              aria-labelledby="healthTabButton"
-            >
-              <div class="panel-toolbar">
-                <span>System health</span
-                ><button id="refreshHealthButton" type="button">Refresh</button>
-              </div>
-              <div id="healthStatus" class="runtime-card"></div>
+            <section id="healthTab" class="view-tab-panel operations-tab-page"
+              role="tabpanel" aria-labelledby="healthTabButton" tabindex="0" hidden>
+              <div id="healthStatus"></div>
             </section>
           </section>
         </div>

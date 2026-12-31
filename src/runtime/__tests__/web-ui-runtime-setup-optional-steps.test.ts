@@ -161,7 +161,7 @@ describe("optional onboarding steps", () => {
     harness.inputEmbeddingKey("synthetic-embedding-secret");
     harness.submit();
     harness.click("skip-embedding");
-    expect(harness.container.innerHTML).toContain("Add embedding");
+    expect(harness.container.innerHTML).toContain("Set up long-term memory");
     expect(requests).toEqual([
       {
         provider: "openai",
@@ -260,10 +260,11 @@ describe("optional onboarding steps", () => {
     await harness.ready();
     expect(discoverEmbeddingModels).toHaveBeenCalledWith("ollama");
     expect(harness.container.innerHTML).toContain("unknown for legacy-model");
-    expect(harness.container.innerHTML).not.toContain('<option value="legacy-model">');
+    expect(harness.container.innerHTML).not.toContain('value="legacy-model"');
     expect(harness.container.innerHTML).toContain(
-      '<option value="embedding-test">',
+      'data-runtime-setup-field="embedding-choice" value="embedding-test"',
     );
+    expect(harness.container.innerHTML).not.toContain("runtimeEmbeddingModels");
     expect(harness.fields["embedding-model"].value).toBe("");
     harness.submit();
     expect(harness.saveEmbedding).not.toHaveBeenCalled();
@@ -362,7 +363,7 @@ describe("optional onboarding steps", () => {
     await harness.ready();
     pending.resolve({ status: { enabled: true, model: "old-model" } });
     await Promise.resolve();
-    expect(harness.container.innerHTML).toContain("Add embedding");
+    expect(harness.container.innerHTML).toContain("Set up long-term memory");
     expect(harness.container.innerHTML).not.toContain("old-model");
     expect(harness.container.innerHTML).not.toContain("Choose your plugins");
   });
@@ -414,7 +415,7 @@ describe("optional onboarding steps", () => {
       },
     ]);
     expect(harness.fields["api-key"].value).toBe("");
-    expect(harness.container.innerHTML).toContain("Add embedding");
+    expect(harness.container.innerHTML).toContain("Set up long-term memory");
     harness.click("back");
     harness.submit();
     await harness.ready();

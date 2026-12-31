@@ -125,6 +125,7 @@ export function modelSetupInput(state, validated, apiKey) {
       };
   return {
     profileId: state.profileId,
+    ...(state.executionPolicy ? { executionPolicy: state.executionPolicy } : {}),
     model: validated.input.model,
     contextWindowTokens: validated.input.contextWindowTokens,
     ...(validated.input.supportsThinking !== undefined ? { supportsThinking: validated.input.supportsThinking } : {}),

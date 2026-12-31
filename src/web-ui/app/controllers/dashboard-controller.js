@@ -1,4 +1,5 @@
 import { createEventRefresh } from "../lib/event-refresh.js";
+import { readPersonalPreferences } from "../lib/personal-preferences.js";
 import { dashboardRefreshResources } from "../lib/workspace-change.js";
 
 export function createDashboardController({
@@ -30,6 +31,8 @@ export function createDashboardController({
   let sessionsEnvironmentId = "";
   let revision = 0;
   let automationRevision = 0;
+  let greetingRevision = 0;
+  let greeting;
   const pendingResources = new Set();
   const eventRefresh = createEventRefresh({
     canRefresh,
@@ -45,6 +48,7 @@ export function createDashboardController({
     return {
       ...state,
       sessions,
+      personalPreferences: greeting?.environment === getEnvironmentId() ? greeting?.values : undefined,
       environmentId: getEnvironmentId(),
       supportsSchedules: client.supportsSchedules(),
       ...approvalData?.snapshot(),
@@ -133,10 +137,19 @@ export function createDashboardController({
     }
     publish();
   }
+  async function refreshGreeting() {
+    const environment = getEnvironmentId();
+    const read = ++greetingRevision;
+    const values = await readPersonalPreferences(client, environment);
+    if (read !== greetingRevision || environment !== getEnvironmentId() || !canRefresh()) return;
+    greeting = { environment, values };
+    publish();
+  }
   async function readPendingResources() {
     const resources = [...pendingResources];
     pendingResources.clear();
     const readers = {
+      greeting: refreshGreeting,
       sessions: loadSessions,
       activity: refreshActivity,
       automations: refreshAutomations,
@@ -147,6 +160,7 @@ export function createDashboardController({
   }
   function refresh() {
     if (!canRefresh()) return Promise.resolve();
+    if (client.supportsTables?.()) pendingResources.add("greeting");
     for (const resource of ["sessions", "activity", "automations", "approvals", "information-basket"])
       pendingResources.add(resource);
     return eventRefresh.run();
@@ -170,6 +184,8 @@ export function createDashboardController({
         return;
       }
       runtimeReady = available;
+      greeting = undefined;
+      greetingRevision++;
       revision += 1;
       automationRevision += 1;
       if (!available) approvalData?.invalidate();
@@ -207,6 +223,8 @@ export function createDashboardController({
     },
     environmentChanged() {
       cancelRefresh();
+      greeting = undefined;
+      greetingRevision++;
       revision += 1;
       automationRevision += 1;
       approvalData?.invalidate();

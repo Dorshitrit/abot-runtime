@@ -26,6 +26,28 @@ test("step navigation preserves nested workflow order, recorded failure and sele
   expect(html).not.toContain('data-automation-node="group"');
 });
 
+test("Runs uses the frozen title and keeps saved report actions out of the locked chat view", () => {
+  const saved = { ...run, target: { definitionRevision: 4 } };
+  const snapshot = {
+    run: saved, selectedAutomationId: "automation", selectedRunId: "run", selectedNodeId: "check",
+    automations: [{ id: "automation", title: "Later edits", publishedRevision: 7 }], runs: [saved],
+  };
+  const html = renderAutomationRun(snapshot);
+  expect(html).toContain('aria-controls="studio-runs-panel"');
+  expect(html).toContain('role="tabpanel" id="studio-runs-panel" aria-labelledby="studio-runs-tab"');
+  expect(html).toContain("Research");
+  expect(html).not.toContain("Later edits");
+  expect(html).toContain("Read-only run · Revision 4");
+  expect(html).not.toContain("Revision 7");
+  expect(html).toContain('data-action="open-chat-run"');
+  expect(html).toContain('data-action="rerun"');
+  expect(html).not.toContain('data-action="publish"');
+  const chat = renderAutomationRun(snapshot, { locked: true });
+  expect(chat).toContain('data-action="return-studio"');
+  expect(chat).toContain("Read-only run · Revision 4");
+  expect(chat).not.toMatch(/studio-runs-panel|data-select-run|data-action="(?:rerun|open-chat-run)"/);
+});
+
 test("run details have room for evidence and keep configuration and diagram collapsed", () => {
   const snapshot = { run, automations: [], selectedAutomationId: "automation",
     selectedRunId: "run", selectedNodeId: "check", runs: [],
@@ -38,6 +60,10 @@ test("run details have room for evidence and keep configuration and diagram coll
   expect(html.indexOf('aria-label="Step evidence"')).toBeLessThan(html.indexOf('data-disclosure-id="step-configuration-check"'));
   expect(html).toMatch(/<details class="automation-run-workflow" data-disclosure-id="run-workflow">/);
   expect(html).toContain('id="automation-step-result-studio-run"');
+  const steps = html.slice(html.indexOf('aria-label="Run steps"'), html.indexOf('data-disclosure-id="run-workflow"'));
+  expect(steps.indexOf('data-automation-node="check"')).toBeLessThan(steps.indexOf('aria-label="Step evidence"'));
+  expect(steps.indexOf('aria-label="Step evidence"')).toBeLessThan(steps.indexOf('data-automation-node="compare"'));
+  expect(steps.match(/data-selected-step-result/g)).toHaveLength(1);
   const chatHtml = renderAutomationRun(snapshot, { locked: true });
   expect(chatHtml).toContain('id="automation-step-result-chat-run"');
   expect(chatHtml).not.toContain('id="automation-step-result-studio-run"');

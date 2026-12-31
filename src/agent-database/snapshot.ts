@@ -1,5 +1,6 @@
 import { TableError, type DatabaseSnapshot, type Table, type TableEdit } from "./contracts.js";
 import { AGENT_NOTES_ID, notesValue } from "./notes.js";
+import { parsePreferences, parseSharedProfiles } from "./note-preferences.js";
 import { cellValue, columnDefinition, fields, identifier, label, text, uniqueNames } from "./validation.js";
 
 function requireSnapshot(condition: unknown): asserts condition {
@@ -26,10 +27,12 @@ function checkEdit(item: Table | Table["rows"][number]) {
 
 function checkNotes(stored: DatabaseSnapshot["agentNotes"]) {
   if (stored === undefined) return;
-  fields(stored, ["notes", "details", "revision", "updatedAt", "updatedBy"]);
+  fields(stored, ["notes", "details", "preferences", "sharedWith", "revision", "updatedAt", "updatedBy"]);
   checkRevision(stored);
   notesValue(stored.notes, "notes");
   if (stored.details !== undefined) notesValue(stored.details, "details");
+  if (stored.preferences !== undefined) parsePreferences(stored.preferences);
+  if (stored.sharedWith !== undefined) parseSharedProfiles(stored.sharedWith);
 }
 
 function checkTable(table: Table) {

@@ -1,159 +1,160 @@
-.embedding-profiles,
-.embedding-profile-editor {
-  display: grid;
-  gap: 16px;
+.embedding-profiles-heading,
+.embedding-profile-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
+  border-bottom: 1px solid var(--line);
 }
 
 .embedding-profiles-heading {
-  display: flex;
   justify-content: space-between;
-  align-items: center;
-  gap: 16px;
+  padding-block: 18px;
 }
 
-.embedding-profiles h5,
-.embedding-editor-heading h5 {
+.embedding-profiles-heading h3 {
   margin: 0;
-  font-size: var(--font-size-lg);
-  font-weight: 500;
   color: var(--text-strong);
+  font-size: var(--font-size-2xl);
+  font-weight: 550;
 }
 
 .embedding-profiles-heading p,
-.embedding-editor-heading p {
-  margin: 5px 0 0;
+.embedding-profile-empty {
+  margin: 4px 0 0;
   color: var(--muted);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-lg);
   line-height: 1.5;
 }
 
-.embedding-profile-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
-  gap: 12px;
+.embedding-profiles-heading button {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 7px;
 }
 
-.embedding-profile-card {
+.embedding-profile-empty {
+  margin-block-start: 18px;
+}
+
+.embedding-profile-row {
+  flex-wrap: wrap;
+  padding-block: 9px;
+}
+
+.memory-setup-card .embedding-profile-row button.embedding-profile-select {
   display: flex;
-  flex-direction: column;
-  min-width: 0;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--panel);
-  overflow: hidden;
-}
-
-.embedding-profile-card.selected {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.memory-workspace-panel .memory-setup-card button.embedding-profile-select {
-  display: grid;
-  align-content: start;
-  gap: 10px;
   flex: 1;
-  width: 100%;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
   min-width: 0;
-  padding: 18px;
-  border: 0;
-  border-radius: 0;
-  text-align: start;
+  padding: 6px 5px;
+  border-color: transparent;
   background: transparent;
+  color: var(--muted);
+  text-align: start;
   white-space: normal;
 }
 
-.embedding-profile-select > strong {
-  font-size: var(--font-size-lg);
-  color: var(--text-strong);
-  font-weight: 500;
+.memory-setup-card .embedding-profile-row button.embedding-profile-select:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--control-bg);
+}
+
+.embedding-profile-row .embedding-profile-select svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+.embedding-profile-info {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  font-size: var(--font-size-md);
+  line-height: 1.4;
   overflow-wrap: anywhere;
 }
 
-.embedding-profile-top {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  min-height: 22px;
+.embedding-profile-info strong {
+  color: var(--text-strong);
+  font-size: var(--font-size-lg);
+  font-weight: 550;
 }
 
-.embedding-profile-provider {
-  color: var(--muted);
-  font-size: var(--font-size-xs);
-  text-transform: uppercase;
-  letter-spacing: .06em;
+.embedding-profile-select[aria-pressed="true"] svg,
+.embedding-profile-badge {
+  color: var(--green);
 }
 
 .embedding-profile-badge {
-  border: 1px solid var(--line-strong);
-  border-radius: 5px;
-  padding: 2px 6px;
-  color: var(--accent-strong);
-  font-size: var(--font-size-xs);
-  line-height: 1.4;
-}
-
-.embedding-profile-model {
-  color: var(--text);
-  font-family: var(--font-mono, monospace);
+  margin-inline-start: auto;
   font-size: var(--font-size-sm);
-  overflow-wrap: anywhere;
 }
 
-.embedding-profile-connection,
-.embedding-profile-unavailable,
-.embedding-profile-footer,
-.embedding-profile-empty {
-  color: var(--muted);
-  font-size: var(--font-size-xs);
-  overflow-wrap: anywhere;
-}
-
-.embedding-profile-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 18px;
-  border-top: 1px solid var(--line);
-}
-
-.memory-workspace-panel .memory-setup-card button.embedding-profile-remove {
-  min-height: 28px;
-  padding: 3px 6px;
-  border-color: transparent;
-  color: var(--muted);
-}
-
-.memory-workspace-panel .memory-setup-card button.embedding-profile-remove:hover:not(:disabled) {
-  color: var(--danger, var(--text));
-  border-color: var(--line);
+.embedding-profile-row .embedding-profile-remove:hover:not(:disabled) {
+  color: var(--danger);
 }
 
 .embedding-profile-confirm {
-  padding: 0 18px 14px;
-  font-size: var(--font-size-sm);
+  display: flex;
+  flex-wrap: wrap;
+  flex-basis: 100%;
+  gap: 8px;
+  align-items: center;
+  padding-block-end: 6px;
   color: var(--text);
-  line-height: 1.5;
+  font-size: var(--font-size-lg);
 }
 
-.embedding-profile-confirm p { margin: 6px 0 12px; }
-.embedding-profile-confirm button { margin-right: 6px; }
+.embedding-profile-confirm p {
+  margin: 0 auto 0 0;
+}
 
-.embedding-profile-editor {
-  padding: 20px;
+@container memory-setup (max-width: 540px) {
+  .embedding-profiles-heading {
+    flex-wrap: wrap;
+  }
+
+  .embedding-profile-row {
+    gap: 3px;
+  }
+
+  .memory-setup-card .embedding-profile-row button.embedding-profile-select {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 4px 10px;
+  }
+
+  .embedding-profile-badge {
+    grid-column: 2;
+    margin-inline-start: 0;
+  }
+}
+
+.memory-setup-pending {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: var(--panel);
+  background: var(--control-bg);
 }
 
-.embedding-profile-name { grid-column: 1 / -1; }
-.embedding-profile-editor .primary-button { flex: none; }
+.memory-setup-pending > div {
+  flex: 1 1 270px;
+}
 
-@media (max-width: 620px) {
-  .embedding-profiles-heading { align-items: flex-start; }
-  .embedding-profiles-heading > button { flex-shrink: 0; }
-  .embedding-profile-editor { padding: 14px; }
+.memory-setup-pending p,
+.memory-profile-notice {
+  margin: 4px 0 0;
+  line-height: 1.5;
+  font-size: var(--font-size-md);
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }

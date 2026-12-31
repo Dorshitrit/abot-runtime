@@ -76,6 +76,7 @@ async function review(
   tokens = "4096",
 ) {
   await harness.wizard.open({ providerId });
+  if (providerId === "local") harness.chooseRoute("execution-agent-v1");
   harness.input("model-id", "qa-small");
   harness.input("profile-id", "small-context");
   harness.input("context-window", tokens);
@@ -197,6 +198,7 @@ describe("add-model context constraint feedback", () => {
     });
     const harness = createModelWizardHarness({ saveModel: () => pending });
     await harness.wizard.open({ providerId: "local" });
+    harness.chooseRoute("execution-agent-v1");
     harness.input("model-id", "qa-small");
     harness.input("profile-id", "small-context");
     harness.input("context-window", "4096");

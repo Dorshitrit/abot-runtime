@@ -34,6 +34,7 @@ export async function bootstrapWebApp({
   realtime,
   restoreLastSession,
   navigation,
+  onAgentsReady,
   onNavigationReady = () => {},
 }) {
   let routes = null;
@@ -54,7 +55,9 @@ export async function bootstrapWebApp({
   });
   const agents = createAgentsFeature({ dom, client, shell, onProjectCreated: () => projects?.load(), getEnvironmentId: () => dom.environmentSelect.value,
     onNavigationChange: () => routes?.sync(),
+    onChatRevealed: () => navigation?.conversation.markCurrentSessionReadSoon(),
     onAttendanceChange: () => notifications?.presenceChanged?.() });
+  onAgentsReady?.(agents);
   createSpacesFeature({ dom, shell });
   notifications?.setAgents?.(agents);
   routes = navigation

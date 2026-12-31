@@ -50,6 +50,7 @@ describe("automation live view continuity", () => {
     const current = snapshot();
     const workspace = createAutomationsWorkspace({ root, documentRoot: document,
       actions: { snapshot: () => current } });
+    root.querySelector('[data-action="show-settings"]')!.dispatch("click");
     const input = root.querySelector('[name="title"]')!;
     expect(input).not.toBeNull();
     input.value = "Unsaved typing";

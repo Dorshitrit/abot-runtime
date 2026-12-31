@@ -94,6 +94,7 @@ function fixture(listModels: (environment: string) => Promise<Record<string, unk
     await wizard.ready();
     wizard.changeProvider("ollama");
     wizard.submit();
+    wizard.chooseRoute("execution-agent-v1");
     wizard.inputModel("applied-model");
     wizard.submit();
     await wizard.ready();

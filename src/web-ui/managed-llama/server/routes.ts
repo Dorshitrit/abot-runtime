@@ -1,9 +1,10 @@
+import { observeSystemHost } from "../../../computer-access/host-observation.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { assertConfigMutationRequest, ConfigMutationRequestError } from "../../local-runtime/config-mutation-request.js";
 import { isLocalRuntimeManagementRequest } from "../../local-runtime/local-management-request-authority.js";
 import { readBody, readJsonBody, sendJson } from "../../local-runtime/http.js";
 import { ManagedLlamaError } from "../contracts.js";
-import { discoverOllamaModels, inspectModelCandidate } from "./catalog.js";
+import { discoverOllamaModels, inspectModelCandidate, manualModelInspectionFailure } from "./catalog.js";
 import { serverAlias, serverFailure, serverPath } from "./settings.js";
 import type { ManagedLlamaServerManager } from "./manager.js";
 
@@ -12,6 +13,11 @@ const actions = new Set(["install", "inspect", "configure", "start", "stop", "di
 function exact(body: Record<string, unknown>, required: string[], optional: string[] = []) {
   if (required.some(key => !Object.hasOwn(body, key)) || Object.keys(body).some(key => !required.includes(key) && !optional.includes(key)))
     throw serverFailure("invalid_server_settings");
+}
+function serverActionMessage(route: string, error: unknown): string {
+  if (route === BASE + "/inspect-model" && !(error instanceof ConfigMutationRequestError))
+    return manualModelInspectionFailure(error);
+  return "The local llama.cpp server operation could not be completed. Refresh its status before retrying.";
 }
 export class ManagedLlamaServerRoutes {
   constructor(private readonly manager: ManagedLlamaServerManager, private readonly allowPublishedLoopback = false) {}
@@ -38,7 +44,7 @@ export class ManagedLlamaServerRoutes {
       } else if (action === "discover") {
         exact(body, [], ["directory"]);
         const directory = body.directory === undefined ? undefined : serverPath(body.directory);
-        sendJson(response, 200, { ok: true, ...await discoverOllamaModels(directory) });
+        sendJson(response, 200, { ok: true, catalogHost: observeSystemHost().environment, ...await discoverOllamaModels(directory) });
         return true;
       } else if (action === "inspect-model") {
         exact(body, ["modelPath", "alias"], ["templatePath", "projectorPath"]);
@@ -63,7 +69,7 @@ export class ManagedLlamaServerRoutes {
       const conflict = ["busy", "server_state_busy", "server_settings_changed", "port_unavailable", "not_installed"].includes(code);
       sendJson(response, configurationError ? error.statusCode : conflict ? 409 : 400,
         { ok: false, error: configurationError ? "configuration_request_rejected" : code,
-          message: "The local llama.cpp server operation could not be completed. Refresh its status before retrying." });
+          message: serverActionMessage(route, error) });
     }
     return true;
   }

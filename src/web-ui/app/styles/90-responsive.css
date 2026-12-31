@@ -47,10 +47,6 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .config-model-list-title {
-    grid-column: 1 / -1;
-  }
-
   .config-field-grid,
   .config-field-grid.model-basics,
   .config-calibration-card .config-field-grid {
@@ -66,6 +62,7 @@
   .config-dashboard select,
   .config-dashboard textarea,
   .config-dashboard #configRawEditor,
+  .model-setup-wizard .runtime-setup-field :is(input, select),
   .memory-setup-fields input,
   .memory-setup-fields select,
   .memory-management-card input,
@@ -200,12 +197,6 @@
     padding: 8px 10px 10px;
   }
 
-  .operations-tabs {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(72px, 1fr));
-    overflow-x: auto;
-  }
-
   .workspace-page-header {
     min-height: 66px;
     padding: 11px var(--workspace-page-gutter);
@@ -281,11 +272,7 @@
     padding: 16px 14px 20px;
   }
 
-  .config-section-header,
-  .memory-setup-heading,
-  .memory-management-heading,
-  .memory-management-toolbar,
-  .memory-pagination {
+  .config-section-header {
     align-items: stretch;
     flex-direction: column;
   }
@@ -345,30 +332,8 @@
     grid-column: 1;
   }
 
-  .memory-setup-actions,
-  .memory-management-primary-actions,
-  .memory-editor-actions,
-  .memory-pagination > div,
-  .memory-search,
-  .memory-search-shell {
+  .memory-setup-actions {
     width: 100%;
-  }
-
-  .memory-management-primary-actions {
-    flex-wrap: wrap;
-  }
-
-  .memory-setup-heading .memory-status,
-  .memory-management-heading .memory-status {
-    align-self: flex-start;
-  }
-
-  .memory-record {
-    padding-inline: 4px;
-  }
-
-  .memory-record-actions {
-    opacity: 1;
   }
 }
 

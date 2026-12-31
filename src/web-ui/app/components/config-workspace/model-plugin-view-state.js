@@ -1,23 +1,16 @@
 /** Model-scoped disclosures and keyboard position survive draft redraws. */
 export function createModelPluginViewState(root) {
-  const expandedSections = new Set();
   const expandedPlugins = new Set();
   const expandedRetainedRules = new Set();
   let pendingFocus = null;
   const detailSelector =
-    "details[data-model-plugin-section], details[data-model-plugin-details], details[data-model-plugin-retained]";
+    "details[data-model-plugin-details], details[data-model-plugin-retained]";
   const controlSelector =
-    '[data-config-action="model-plugin-enabled"], [data-config-action="model-plugin-capability-enabled"], [data-model-plugin-section] > summary, [data-model-plugin-details] > summary, [data-model-plugin-retained] > summary';
+    '[data-config-action="model-plugin-enabled"], [data-config-action="model-plugin-capability-enabled"], [data-model-plugin-details] > summary, [data-model-plugin-retained] > summary';
 
   function disclosureTarget(details) {
     const data = details?.dataset;
     if (!data) return null;
-    if (data.modelPluginSection)
-      return {
-        kind: "section",
-        set: expandedSections,
-        key: data.modelPluginSection,
-      };
     if (data.modelPluginDetails)
       return {
         kind: "plugin",
@@ -96,14 +89,12 @@ export function createModelPluginViewState(root) {
   }
 
   function reset() {
-    expandedSections.clear();
     expandedPlugins.clear();
     expandedRetainedRules.clear();
     pendingFocus = null;
   }
 
   return {
-    expandedSections,
     expandedPlugins,
     expandedRetainedRules,
     remember,

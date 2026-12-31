@@ -48,6 +48,7 @@ test("a plugin or tool change uses the revision returned by the latest connectio
   await guide.open();
   guide.changeProvider("ollama");
   guide.submit();
+  guide.chooseRoute("execution-agent-v1");
   guide.inputModel("first");
   guide.submit();
   await guide.ready();

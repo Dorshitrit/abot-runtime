@@ -1,3 +1,4 @@
+import { workspaceIcon } from "../workspace-icon.js";
 import { escapeHtml, escapeAttribute, formatTime } from "../../lib/text-format.js";
 import { workspaceRouteUrl } from "../../lib/workspace-route.js";
 import { notificationErrorBadge, notificationIssueDetails, notificationIssueAction } from "./error-presentation.js";
@@ -106,17 +107,22 @@ export function renderNotificationItem(item, busy) {
   const icon = NOTIFICATION_KIND_ICONS[item.kind] || NOTIFICATION_KIND_ICONS.reply;
   const preview = notificationBodyRepeatsTitle(item) ? ""
     : `<span class="notification-item-preview" dir="auto">${escapeHtml(item.body)}</span>`;
+  const readIcon = read ? "envelope" : "read";
   return `<li class="notification-item ${read ? "" : "is-unread"} ${item.severity === "error" ? "is-error" : ""}" ${attributes}>
-    <span class="notification-kind-icon" role="img" aria-label="${escapeAttribute(label)}" title="${escapeAttribute(label)}"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg></span>
     <details class="notification-item-details" ${attributes}>
       <summary data-notification-detail="${escapeAttribute(item.id)}">
-        <span class="notification-item-heading">
-          <span class="notification-item-title" role="heading" aria-level="3" dir="auto">${escapeHtml(item.title)}</span>
-          ${notificationErrorBadge(item)}
-          ${read ? "" : '<span class="notification-read-state" aria-label="Unread">Unread</span>'}
-          <svg class="notification-expand-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m5 3 5 5-5 5" /></svg>
+        <span class="notification-kind-icon" role="img" aria-label="${escapeAttribute(label)}" title="${escapeAttribute(label)}">
+          <svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>
         </span>
-        ${preview}
+        ${read ? "" : '<span class="notification-read-state" aria-label="Unread" role="img"></span>'}
+        <span class="notification-item-copy">
+          <span class="notification-item-heading">
+            <span class="notification-item-title" role="heading" aria-level="3" dir="auto">${escapeHtml(item.title)}</span>
+            ${notificationErrorBadge(item)}
+            ${workspaceIcon("down")}
+          </span>
+          ${preview}
+        </span>
       </summary>
       <div class="notification-item-expanded">
         <p dir="auto">${escapeHtml(item.body)}</p>
@@ -129,31 +135,49 @@ export function renderNotificationItem(item, busy) {
       ${renderNotificationTimestamp(item.createdAt)}
       <div class="notification-item-actions">
         ${notificationIssueAction(item, busy)}
-        <button type="button" data-notification-action="read" ${attributes} aria-label="${readAction}" ${busy ? "disabled" : ""}>${readAction}</button>
-        ${source ? `<a href="${escapeAttribute(source)}" data-notification-action="open" ${attributes}>Open <span aria-hidden="true">↗</span></a>` : ""}
+        <button class="workspace-link" type="button" data-notification-action="read" ${attributes} aria-label="${readAction}" title="${readAction}" ${busy ? "disabled" : ""}>${workspaceIcon(readIcon)}</button>
+        ${source ? `<a class="workspace-link" href="${escapeAttribute(source)}" data-notification-action="open" ${attributes} title="Open source" aria-label="Open source">${workspaceIcon("open")}</a>` : ""}
       </div>
     </div>
   </li>`;
 }
 
+function notificationSetting(kind, label, preferences, disabled) {
+  return `<label class="notification-setting">
+    <svg viewBox="0 0 24 24" aria-hidden="true">${NOTIFICATION_KIND_ICONS[kind]}</svg>
+    <span>${label}</span>
+    <input class="workspace-switch" type="checkbox" role="switch" data-notification-kind="${kind}" ${preferences.kinds?.[kind] ? "checked" : ""} ${disabled}>
+  </label>`;
+}
+
 export function renderNotificationSettings(snapshot) {
   const preferences = snapshot.preferences;
-  if (!preferences) return "";
+  const feedback = snapshot.error
+    ? `<p class="notification-feedback is-error" role="alert">${escapeHtml(snapshot.error)}</p>`
+    : "";
+  if (!preferences && feedback) return feedback;
+  if (!preferences) {
+    const message = snapshot.loading ? "Loading notification settings…" : "Notification settings are unavailable.";
+    return `<p class="notification-feedback" role="status">${message}</p>`;
+  }
   const disabled = snapshot.busy ? "disabled" : "";
   const desktop = snapshot.desktop || {};
-  const status = desktop.message || (desktop.available
+  const status = desktop.available
     ? "Computer access is connected. Alerts can arrive while your browser is closed."
-    : "Connect Computer access to receive desktop alerts.");
+    : "Connect Computer access to receive desktop alerts.";
+  const settings = Object.entries(NOTIFICATION_KIND_LABELS)
+    .map(([kind, label]) => notificationSetting(kind, label, preferences, disabled));
   return `<div class="notification-settings-body">
-      <label class="notification-setting"><span><strong>Desktop notifications</strong>
-        <small>Show ABot alerts on this computer.</small></span>
-        <input type="checkbox" data-notification-preference="desktopEnabled" ${preferences.desktopEnabled ? "checked" : ""} ${disabled}></label>
-      <p class="notification-computer-status" role="status">${escapeHtml(status)}</p>
-      <div class="notification-kind-settings"><p>Notify me about</p><div class="notification-kind-options">
-        ${Object.entries(NOTIFICATION_KIND_LABELS).map(([kind, label]) =>
-          `<label class="notification-setting"><span>${label}</span><input type="checkbox" data-notification-kind="${kind}" ${preferences.kinds?.[kind] ? "checked" : ""} ${disabled}></label>`
-        ).join("")}
-      </div></div>
+      ${feedback}
+      <label class="notification-setting notification-desktop">
+        <span>Desktop notifications</span>
+        <input class="workspace-switch" type="checkbox" role="switch" aria-describedby="notification-computer-status" data-notification-preference="desktopEnabled" ${preferences.desktopEnabled ? "checked" : ""} ${disabled}>
+      </label>
+      <p class="notification-computer-status" id="notification-computer-status" role="status">${escapeHtml(desktop.message || status)}</p>
+      <div class="notification-kind-settings" role="group" aria-labelledby="notification-kind-title">
+        <h3 id="notification-kind-title">Notify me about</h3>
+        ${settings.join("")}
+      </div>
       <p class="notification-settings-note">History is always saved. Replies in the active conversation stay silent. System notification settings apply.</p>
     </div>`;
 }

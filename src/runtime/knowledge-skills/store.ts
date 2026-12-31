@@ -14,6 +14,7 @@ export type KnowledgeSkillOperationReference = Readonly<{ toolName: string; oper
 
 /** Runtime-owned definition policy is separate from model-visible documents and metadata. */
 export type KnowledgeSkillDefinition = KnowledgeSkillDocument & Readonly<{
+  discoveryName?: string;
   requestRootContracts?: readonly string[];
   discovery?: Readonly<{ requiredOperations: readonly KnowledgeSkillOperationReference[] }>;
 }>;
@@ -24,6 +25,7 @@ export interface KnowledgeSkillStore {
   /** Return the original candidate objects that still match, without issuing tool reads. */
   matchingDocuments?(candidates: readonly KnowledgeSkillDocument[]): readonly KnowledgeSkillDocument[];
   getRequestExcludedSkillIds?(rootContractId: string): readonly string[];
+  getDiscoveryName?(skillId: string): string | undefined;
   getDiscoveryRequirements?(skillId: string): readonly KnowledgeSkillOperationReference[] | undefined;
 }
 
@@ -57,6 +59,7 @@ export function createKnowledgeSkillStore(
   const documents = new Map<string, KnowledgeSkillDocument>();
   const metadata: KnowledgeSkillMetadata[] = [];
   const rootContracts = new Map<string, readonly string[] | undefined>();
+  const discoveryNames = new Map<string, string>();
   const discovery = new Map<string, readonly KnowledgeSkillOperationReference[] | undefined>();
   for (const definition of definitions) {
     if (!isKnowledgeSkillId(definition.skillId))
@@ -73,6 +76,7 @@ export function createKnowledgeSkillStore(
     metadata.push(entry);
     rootContracts.set(entry.skillId, definition.requestRootContracts
       ? Object.freeze([...definition.requestRootContracts]) : undefined);
+    if (definition.discoveryName) discoveryNames.set(entry.skillId, definition.discoveryName);
     discovery.set(entry.skillId, snapshotSkillDiscoveryRequirements(definition.discovery?.requiredOperations));
     documents.set(
       entry.skillId,
@@ -88,6 +92,7 @@ export function createKnowledgeSkillStore(
     getRequestExcludedSkillIds: (rootContractId: string) => [...rootContracts]
       .filter(([, contracts]) => contracts !== undefined && !contracts.includes(rootContractId))
       .map(([skillId]) => skillId),
+    getDiscoveryName: (skillId: string) => discoveryNames.get(skillId),
     getDiscoveryRequirements: (skillId: string) => discovery.get(skillId),
   });
 }

@@ -1,6 +1,8 @@
 import { describe, expect, test, vi } from "vitest";
 import { ContextElement } from "./support/composer-context-window-dom.js";
 // @ts-expect-error Browser presentation module has no declaration surface.
+import { mountPluginSandboxTrigger, syncPluginSandboxTrigger } from "../../web-ui/app/components/config-workspace/plugin-sandbox-dialog.js";
+// @ts-expect-error Browser presentation module has no declaration surface.
 import { createConfigWorkspaceView } from "../../web-ui/app/components/config-workspace/workspace-view.js";
 // @ts-expect-error Browser component has no declaration surface.
 import { createConfigWorkspace } from "../../web-ui/app/components/config-workspace.js";
@@ -13,6 +15,7 @@ class OperationElement extends ContextElement {
   inert = false;
   value = "";
   focus = vi.fn();
+  insertAdjacentHTML = vi.fn();
   scrollIntoView = vi.fn();
   appendChild(child: ContextElement) {
     const previous = child.parentElement;
@@ -38,6 +41,36 @@ class OperationElement extends ContextElement {
       ...(child.matches(selector) ? [child] : []),
       ...(child as OperationElement).querySelectorAll(selector),
     ]);
+  }
+}
+
+class SandboxDialog extends OperationElement {
+  open = false;
+  showModal() { this.open = true; }
+  close() { this.open = false; this.dispatch("close"); }
+  constructor() {
+    super("dialog");
+    this.id = "pluginSandboxDialog";
+    const close = new OperationElement("button");
+    close.className = "confirmation-close";
+    const alert = new OperationElement("p");
+    alert.className = "plugin-sandbox-error";
+    this.append(close, alert);
+  }
+}
+
+class SandboxSlot extends OperationElement {
+  matches(selector: string) {
+    return selector === "[data-plugin-sandbox-slot]" || super.matches(selector);
+  }
+  set innerHTML(value: string) {
+    expect(value).toContain('aria-controls="pluginSandboxDialog"');
+    const button = Object.assign(new OperationElement("button"), {
+      id: "pluginSandboxTrigger",
+      toggleAttribute: vi.fn(),
+    });
+    button.append(new OperationElement("span"));
+    this.replaceChildren(button);
   }
 }
 
@@ -71,7 +104,10 @@ class DashboardElement extends OperationElement {
         fields.setAttribute("data-tool-sandbox-settings", "");
         input.id = "configToolSandbox";
         fields.append(input);
-        panel.append(fields);
+        const dialog = new SandboxDialog();
+        expect(value).toContain('<dialog id="pluginSandboxDialog"');
+        dialog.append(fields);
+        panel.append(dialog);
       }
     }
   }
@@ -99,10 +135,15 @@ function fixture(render = true) {
   refreshLogs.addEventListener("click", loadLogs);
   const logs = new OperationElement("pre");
   logs.textContent = "Already loaded log lines";
-  pages[1]!.append(refreshLogs, logs);
-  operations.append(...buttons, ...pages);
+  const refreshButtons = {
+    runtime: new OperationElement("button"),
+    logs: refreshLogs,
+    health: new OperationElement("button"),
+  };
+  pages[1]!.append(logs);
+  operations.append(...buttons, ...Object.values(refreshButtons), ...pages);
   body.append(dashboard, operations);
-  const inner = createOperationsSection({ buttons, pages });
+  const inner = createOperationsSection({ buttons, pages, refreshButtons });
   inner.bind();
   inner.activateTab("runtime");
   const state = {
@@ -138,6 +179,7 @@ function fixture(render = true) {
     inner,
     buttons,
     pages,
+    refreshButtons,
     refreshLogs,
     loadLogs,
     logs,
@@ -184,8 +226,49 @@ describe("Configuration Operations workspace", () => {
     await expect(loading).resolves.toBe(true);
     const fields = f.dashboard.querySelector("[data-tool-sandbox-settings]") as OperationElement;
     const input = fields.querySelector("#configToolSandbox") as OperationElement;
+    expect(f.dashboard.querySelector("#pluginSandboxDialog")).toMatchObject({ open: current });
     expect(input.focus).toHaveBeenCalledTimes(current ? 1 : 0);
     expect(fields.scrollIntoView).toHaveBeenCalledTimes(current ? 1 : 0);
+  });
+
+  test("the sandbox trigger follows the configuration and leaves the active form mounted across plugin refreshes", async () => {
+    const runtime = { kind: "runtime", id: "runtime", exists: true, revision: "rev", config: {} };
+    const f = controllerFixture(async () => ({ dashboard: { files: { models: [], runtime } } }));
+    await f.workspace.load();
+    f.workspace.setWorkspace("plugins");
+    const panel = f.dashboard.querySelector("#configPluginsPanel")!;
+    const dialog = panel.querySelector("#pluginSandboxDialog") as SandboxDialog;
+    const root = new OperationElement("div");
+    panel.append(root);
+    root.append(new SandboxSlot("div"));
+    mountPluginSandboxTrigger(root);
+    expect(dialog.open).toBe(false);
+    const trigger = root.querySelector("#pluginSandboxTrigger")!;
+    expect(trigger.textContent).toBe("Off");
+    trigger.dispatch("click");
+    expect(dialog.open).toBe(true);
+    Object.assign(dialog.querySelector("#configToolSandbox")!, { checked: true });
+    syncPluginSandboxTrigger(panel);
+    expect(trigger.textContent).toBe("On");
+    root.replaceChildren(new SandboxSlot("div"));
+    mountPluginSandboxTrigger(root);
+    const replacement = root.querySelector("#pluginSandboxTrigger") as OperationElement;
+    expect(replacement.textContent).toBe("On");
+    expect(dialog.open).toBe(true);
+    f.workspace.setStatus("Save failed", "error-text");
+    expect(dialog.querySelector(".plugin-sandbox-error")?.textContent).toBe("Save failed");
+    dialog.querySelector(".confirmation-close")!.dispatch("click");
+    expect(dialog.open).toBe(false);
+    expect(replacement.focus).toHaveBeenCalledOnce();
+    replacement.dispatch("click");
+    const reset = new OperationElement("button");
+    Object.assign(reset.dataset, { configAction: "reset-file", kind: "runtime", id: "runtime" });
+    f.dashboard.dispatch("click", { target: reset });
+    const refreshed = f.dashboard.querySelector("#pluginSandboxDialog") as SandboxDialog;
+    expect(refreshed).not.toBe(dialog);
+    expect(refreshed.open).toBe(true);
+    f.workspace.setWorkspace("models");
+    expect(refreshed.open).toBe(false);
   });
 
   test("shows the selected workspace region while preserving model drafts during view switches", () => {
@@ -214,6 +297,25 @@ describe("Configuration Operations workspace", () => {
     expect(draft.value).toBe("Unsaved model name");
     expect(f.dashboard.writes).toBe(writes);
     expect(f.loadLogs).not.toHaveBeenCalled();
+  });
+
+  test("keyboard navigation exposes only the selected refresh action without loading logs", () => {
+    const f = fixture();
+    f.view.activateCategory("operations");
+    const visible = () => Object.entries(f.refreshButtons)
+      .filter(([, button]) => !button.hidden)
+      .map(([name]) => name);
+    expect(visible()).toEqual(["runtime"]);
+    f.buttons[0]!.dispatch("keydown", { key: "End", preventDefault: vi.fn() });
+    expect(visible()).toEqual(["health"]);
+    expect(f.buttons[2]!.focus).toHaveBeenCalledOnce();
+    f.buttons[2]!.dispatch("keydown", { key: "ArrowLeft", preventDefault: vi.fn() });
+    expect(visible()).toEqual(["logs"]);
+    expect(f.loadLogs).not.toHaveBeenCalled();
+    f.refreshLogs.dispatch("click");
+    expect(f.loadLogs).toHaveBeenCalledOnce();
+    f.buttons[1]!.dispatch("keydown", { key: "Home", preventDefault: vi.fn() });
+    expect(visible()).toEqual(["runtime"]);
   });
 
   test("reattaches the original Operations subtree and listeners after dashboard rerenders without resetting its inner view", () => {

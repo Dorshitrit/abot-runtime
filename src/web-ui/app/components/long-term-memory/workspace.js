@@ -1,3 +1,5 @@
+import { renderMemoryIcon } from "./icons.js";
+
 function memoryTabIndexForKey(key, index, count) {
   if (key === "Home") return 0;
   if (key === "End") return count - 1;
@@ -43,8 +45,22 @@ export function createMemoryWorkspace({ root }) {
   });
   activate("memories");
   const count = root?.querySelector("[data-memory-saved-count]");
+  const status = root?.querySelector("[data-memory-status]");
+  const settings = root?.querySelector("[data-memory-settings-icon]");
+  const next = root?.querySelector("[data-memory-next-icon]");
+  if (settings) settings.innerHTML = renderMemoryIcon("settings");
+  if (next) next.innerHTML = renderMemoryIcon("next");
+
   function renderSavedCount(total) {
-    if (count) count.textContent = Number.isSafeInteger(total) ? `(${total})` : "";
+    if (count) count.textContent = Number.isSafeInteger(total) ? String(total) : "";
   }
-  return { activate, renderSavedCount };
+
+  function renderStatus({ tone, label }) {
+    if (!status) return;
+    status.dataset.state = tone;
+    status.title = `Active memory · ${label}`;
+    status.textContent = { enabled: "On", disabled: "Off" }[tone] ?? label;
+  }
+
+  return { activate, renderSavedCount, renderStatus };
 }

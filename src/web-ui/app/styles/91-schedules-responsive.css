@@ -1,47 +1,48 @@
-@media (max-width: 1000px) {
-  .schedules-layout {
-    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
-    gap: 14px;
-  }
-  .schedule-details {
-    padding: 18px;
-  }
-}
-@media (max-width: 980px) {
-  .schedules-content {
-    padding: 22px;
-  }
-}
-@media (max-width: 760px) {
+@container schedules (max-width: 720px) {
   .schedules-toolbar {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
-  }
-  .schedules-toolbar > button,
-  .schedules-toolbar select {
-    flex: 1;
-    min-width: 0;
-    padding-inline: 8px;
-    white-space: nowrap;
-    font-size: var(--font-size-sm);
+    grid-template-columns: minmax(0, 1fr) auto;
   }
   .schedule-search {
     grid-column: 1 / -1;
   }
-  .schedules-layout {
-    grid-template-columns: 1fr;
+  .schedules-toolbar select {
+    min-width: 0;
   }
-  .schedules-list {
-    max-height: 260px;
-    overflow: auto;
-    scroll-padding-block: 4px;
+  .schedule-columns {
+    display: none;
   }
-  .schedules-content {
-    padding: 20px;
+  .schedule-columns + .schedule-row {
+    border-top: 0;
   }
-  .schedule-form-grid {
-    grid-template-columns: 1fr;
+  .schedule-list-item {
+    grid-template-columns: minmax(0, 1.28fr) minmax(0, 1fr) 16px;
+    gap: 13px 8px;
   }
+  .schedule-state {
+    grid-area: 1 / 2;
+  }
+  .schedule-list-item > svg {
+    grid-area: 1 / 3;
+  }
+  .schedule-time {
+    grid-area: 2 / 1;
+  }
+  .schedule-model {
+    grid-area: 2 / 2 / auto / 4;
+  }
+  .schedule-workspace-state {
+    flex-direction: column;
+    padding-inline: 4px;
+    margin-block: 14px;
+  }
+}
+@container schedules (max-width: 335px) {
+  .schedules-toolbar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
   .schedules-workspace-body input,
   .schedules-workspace-body select,
   .schedules-workspace-body textarea {
@@ -49,22 +50,5 @@
   }
   .schedule-message-row {
     padding-inline: 0;
-  }
-  .schedule-run-heading {
-    align-items: start;
-  }
-  .schedule-workspace-state {
-    flex-direction: column;
-    gap: 18px;
-    padding: 24px;
-    margin-block: 14px;
-  }
-  .schedule-state-copy h3 {
-    font-size: 1.15rem;
-  }
-}
-@media (max-width: 620px) {
-  .schedules-content {
-    border-radius: 8px;
   }
 }

@@ -123,7 +123,14 @@ export function createDashboardFeature({
       getApiBase: () => state.config?.apiBasePath || "/web-api", load: () => import("/plugin-home/gmail/feature.js") }),
     view.calendarHost && mountBundledPluginHome({ ...homeServiceOptions, overview: view.calendarHost,
       getApiBase: () => state.config?.apiBasePath || "/web-api", load: () => import("/plugin-home/google-calendar/home-ui/feature.js") }),
-    view.llamaHost && createManagedServerHome({ ...homeServiceOptions, panel: view.llamaHost }),
+    view.llamaHost && createManagedServerHome({ ...homeServiceOptions, panel: view.llamaHost,
+      getChatProfile() {
+        const selected = dom.modelSelect.selectedOptions?.[0];
+        if (!selected || selected.dataset.recordedRun === "true" || state.environmentChangePending) return "";
+        const profile = state.modelProfiles?.find(profile => profile.id === selected.value);
+        return profile?.provider === "llamacpp" ? selected.textContent : "";
+      },
+    }),
     view.sandboxHost && createSandboxHome({ ...homeServiceOptions, panel: view.sandboxHost, openSettings: openSandboxSettings }),
   ].filter(Boolean);
   controller.publish();
@@ -132,7 +139,7 @@ export function createDashboardFeature({
     ...controller,
     compactWidgets: view.compactWidgets,
     setReady() { controller.setReady(); services.forEach(service => service.sync()); },
-    offerSocketSetup: (environment) => socket?.offerSetup(environment),
+    offerSocketSetup: (environment) => homeServiceOptions.supported() ? socket?.offerSetup(environment) : undefined,
     runtimeAvailabilityChanged() { controller.runtimeAvailabilityChanged(); services.forEach(service => service.sync()); },
     setActive(value) {
       view.compactWidgets.setWorkspace(value ? "home" : "other");

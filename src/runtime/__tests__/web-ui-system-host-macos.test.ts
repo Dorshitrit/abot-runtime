@@ -68,9 +68,17 @@ function harness(snapshot: unknown = setup) {
 }
 
 test("local Mac button invokes installed connection and checks fresh readiness without downloading or pairing in the browser", async () => {
-  const h = harness();
+  const h = harness({
+    ...setup,
+    readiness: {
+      ...setup.readiness,
+      message: "Connect this Mac using the installed ABot Runtime. The companion starts now and at sign-in.",
+    },
+  });
   await h.activate();
   expect(h.root.innerHTML).toContain("Connect this Mac");
+  expect(h.root.innerHTML).not.toContain("The companion starts now and at sign-in.");
+  expect(h.root.innerHTML).not.toMatch(/Windows|Microsoft Store|WSL/);
   expect(h.root.innerHTML).toContain("&lt;desktop&gt;");
   expect(h.root.innerHTML).toContain("future sign-ins");
   expect(h.root.innerHTML).not.toContain("data-system-host-install");
@@ -98,12 +106,31 @@ test("local repair reuses the connect endpoint without revocation or a browser p
   expect(h.dependencies.createPairing).not.toHaveBeenCalled();
 });
 
+test.each([
+  { collectionSource: { mode: "companion", platform: "macos" } },
+  { nativePermissions: { available: true, scope: "native_runtime" } },
+  { paired: true, identity: { os: "macos" } },
+])("a known Mac never promotes Windows setup from a mixed platform list (%j)", async metadata => {
+  const h = harness({
+    ...setup, ...metadata,
+    readiness: {
+      ...setup.readiness, route: "setup_required", platforms: ["windows", "macos"], localSetupAvailable: false,
+      message: "Install the connection on the Windows, Mac or Linux computer running Docker.",
+    },
+  });
+  await h.activate();
+  expect(h.root.innerHTML).toContain('data-system-host-mac="manual"');
+  expect(h.root.innerHTML).not.toMatch(/apps\.microsoft\.com|Windows|data-system-host-store-/);
+  expect(await h.manager.connectWindowsStore()).toBe(false);
+});
+
 test("manual Mac pairing preserves Linux downloads and does not fall back to Windows downloads", async () => {
   const h = harness({
     ...setup,
     readiness: {
       ...setup.readiness,
       localSetupAvailable: false,
+      route: "setup_required",
       platforms: ["windows", "macos", "linux"],
     },
   });
@@ -122,6 +149,7 @@ test("manual Mac pairing preserves Linux downloads and does not fall back to Win
   expect(h.manager.state.manualMac.command).not.toContain(pairing.code);
   expect(h.root.innerHTML).toContain(pairing.code);
   expect(h.root.innerHTML).toContain("Code expires");
+  expect(h.root.innerHTML).not.toMatch(/apps\.microsoft\.com|Windows|data-system-host-store-/);
   expect(h.dependencies.createPairing).toHaveBeenCalledOnce();
   expect(h.dependencies.downloadSetup).not.toHaveBeenCalled();
   expect(await h.manager.install("windows")).toBe(false);

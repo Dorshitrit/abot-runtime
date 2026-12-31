@@ -1,0 +1,127 @@
+.memory-candidates.co-worker-knowledge {
+  display: block;
+  container: memory-candidates / inline-size;
+}
+
+.memory-candidates .co-worker-knowledge-heading {
+  align-items: center;
+  flex-wrap: nowrap;
+  margin: 0;
+  padding-block: 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.memory-candidates .co-worker-knowledge-heading h4 {
+  font-size: var(--font-size-2xl);
+  font-weight: 550;
+}
+
+.memory-candidates .co-worker-knowledge-heading p {
+  margin-top: 4px;
+  font-size: var(--font-size-lg);
+}
+
+.memory-candidates .co-worker-knowledge-list {
+  gap: 0;
+}
+
+.memory-candidates .co-worker-knowledge-empty {
+  padding: 42px 15px;
+  border: 0;
+  background: transparent;
+  font-size: var(--font-size-lg);
+  text-align: center;
+}
+
+.memory-candidates .co-worker-knowledge-note,
+.memory-candidates .co-worker-knowledge-pagination {
+  max-width: none;
+  margin: 0;
+  padding-block: 12px;
+  font-size: var(--font-size-md);
+  overflow-wrap: anywhere;
+}
+
+.memory-candidates .co-worker-knowledge-note[role="status"] {
+  color: var(--danger);
+}
+
+.memory-candidates .co-worker-knowledge-list:has(.co-worker-knowledge-empty) ~ .memory-candidate-hint {
+  display: none;
+}
+
+.memory-candidates .co-worker-record[data-learning-candidate-id] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 12px;
+  min-height: 80px;
+  padding: 15px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+}
+
+.memory-candidates .co-worker-record > :not(.co-worker-candidate-actions) {
+  grid-column: 1;
+}
+
+.memory-candidates .co-worker-record .co-worker-record-content {
+  font-size: var(--font-size-xl);
+  line-height: 1.48;
+  text-align: match-parent;
+}
+
+.memory-candidates .co-worker-record > .co-worker-knowledge-note {
+  padding: 4px 0 0;
+}
+
+.memory-candidates .co-worker-record .co-worker-record-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin-top: 5px;
+}
+
+.memory-candidates :is(.co-worker-record-score, .co-worker-record-details, .co-worker-record-meta) {
+  font-size: var(--font-size-md);
+}
+
+@media (pointer: fine) {
+  .memory-candidates .co-worker-record-details summary {
+    min-height: 22px;
+  }
+}
+
+.memory-candidates .co-worker-record .co-worker-candidate-actions {
+  grid-area: 1 / 2 / span 3;
+  align-self: center;
+  justify-self: end;
+  margin: 0;
+}
+
+.memory-candidates .co-worker-candidate-actions button svg {
+  display: block;
+}
+
+.memory-candidates .co-worker-candidate-actions [data-candidate-action="promote"] span span {
+  display: none;
+}
+
+.memory-candidates .co-worker-candidate-actions button[data-candidate-action="delete"] {
+  padding-inline: 6px;
+  border-color: transparent;
+  color: var(--muted);
+}
+
+@container memory-candidates (max-width: 570px) {
+  .memory-candidates .co-worker-record[data-learning-candidate-id] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .memory-candidates .co-worker-record .co-worker-candidate-actions {
+    grid-area: auto / 1;
+    margin-top: 6px;
+  }
+}

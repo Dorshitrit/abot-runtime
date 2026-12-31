@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
-import type { RuntimeSetupInput } from "../../web-ui/app/components/runtime-setup-guide.js";
+import { createModelWizardHarness } from "./support/model-setup-wizard-harness.js";
+import { createRuntimeSetupGuide, type RuntimeSetupInput } from "../../web-ui/app/components/runtime-setup-guide.js";
 import {
   createGuideHarness,
   setupSnapshot,
@@ -61,6 +62,7 @@ async function connect(
   await harness.open();
   harness.changeProvider(provider);
   harness.submit();
+  if (provider === "ollama") harness.chooseRoute("execution-agent-v1");
   harness.inputModel("chat-model");
   if (provider === "openai") harness.inputKey("fixture-key");
   harness.submit();
@@ -76,7 +78,7 @@ describe("embedding default follows the onboarding connection", () => {
     async (provider, providers) => {
       const harness = providerHarness(providers);
       await connect(harness, provider);
-      expect(harness.container.innerHTML).toContain("Add embedding");
+      expect(harness.container.innerHTML).toContain("Set up long-term memory");
       expect(selectedEmbeddingProvider(harness)).toBe(provider);
       expect(harness.saveEmbedding).not.toHaveBeenCalled();
     },
@@ -101,6 +103,65 @@ describe("embedding default follows the onboarding connection", () => {
     expect(harness.saveEmbedding).not.toHaveBeenCalled();
   });
 
+  test("changing only the chat route preserves a pending managed embedding and its server revision", async () => {
+    const { document, root, wizard } = createModelWizardHarness();
+    wizard.dispose();
+    const container = document.createElement("section");
+    root.append(container);
+    const revision = "a".repeat(32);
+    const saved = savedSetup("ollama");
+    const setup = {
+      ...saved,
+      existingModel: { ...saved.existingModel, executionPolicy: "execution-agent-v1" as const },
+    };
+    const saveSetup = vi.fn(async (input: RuntimeSetupInput) => ({
+      setup: { ...setup, existingModel: { ...setup.existingModel, executionPolicy: input.executionPolicy } },
+      activation: { status: "restart_required" as const },
+    }));
+    const saveEmbedding = vi.fn(async () => ({ status: { enabled: true } }));
+    const guide = createRuntimeSetupGuide({
+      container: container as unknown as HTMLElement,
+      conversationRegion: document.createElement("section") as unknown as HTMLElement,
+      loadSetup: async () => ({ setup }), saveSetup, applySetup: vi.fn(),
+      loadEmbeddingStatus: async () => ({ status: { providers: [{ id: "ollama", type: "ollama" }] } }),
+      saveEmbedding, discoverEmbeddingModels: vi.fn(),
+      loadPlugins: async () => ({ plugins: [] }), setPlugin: vi.fn(),
+      managedLlamaClient: {
+        getManagedLlamaStatus: vi.fn(),
+        managedLlamaAction: vi.fn(),
+        getManagedLlamaServer: async () => ({
+          server: {
+            revision, phase: "ready",
+            settings: { embedding: { alias: "local-embed", port: 8081 } },
+          },
+        }),
+      },
+    });
+    const submit = () => container.querySelector("form")!.dispatch("submit");
+    const back = () => container.querySelector('[data-runtime-setup-action="back"]')!.dispatch("click");
+    guide.bind();
+    guide.render({ status: "setup_required", showGuide: true });
+    await vi.waitFor(() => expect(container.textContent).toContain("Connection details"));
+    submit();
+    await vi.waitFor(() => expect(container.textContent).toContain("Use model"));
+    container.querySelector('[data-runtime-setup-action="embedding-managed"]')!.dispatch("click");
+    back();
+    container.querySelector('[data-runtime-setup-field="execution-policy"][value="supervisor-worker-v1"]')!.dispatch("change");
+    submit();
+    await vi.waitFor(() => expect(container.textContent).toContain("Test and save"));
+    expect(saveSetup).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      executionPolicy: "supervisor-worker-v1",
+    }));
+    submit();
+    await vi.waitFor(() => expect(saveEmbedding).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      model: "local-embed",
+      managedLlamaEmbedding: true,
+      managedLlamaRevision: revision,
+      useApiKey: true,
+    })));
+    guide.dispose();
+  });
+
   test("same-provider address and model corrections preserve a manually selected alternate embedding", async () => {
     const harness = providerHarness(["ollama", "openai"]);
     await connect(harness, "ollama");
@@ -121,6 +182,22 @@ describe("embedding default follows the onboarding connection", () => {
       "manual-cloud-embedding",
     );
     expect(harness.saveEmbedding).not.toHaveBeenCalled();
+  });
+
+  test("changing the chat server requires a fresh choice for its embedding model", async () => {
+    const h = providerHarness(["ollama"]);
+    await connect(h, "ollama");
+    h.click("embedding-discover");
+    await h.ready();
+    h.chooseEmbeddingModel("embedding-test");
+    expect(h.fields["embedding-model"].value).toBe("embedding-test");
+    h.click("back");
+    h.inputBaseUrl("http://replacement:11434");
+    h.submit();
+    await h.ready();
+    expect(selectedEmbeddingProvider(h)).toBe("ollama");
+    expect(h.fields["embedding-model"].value).toBe("");
+    expect(h.saveEmbedding).not.toHaveBeenCalled();
   });
 
   test("same-provider correction retains a pending new embedding provider when its option remains available", async () => {

@@ -91,6 +91,7 @@ export function createSchedulesFeature({
     async openJob(jobId, options) {
       if (!client.supportsSchedules()) return false;
       if (!await commitScheduleNavigation()) return false;
+      view.revealJob(jobId);
       await controller.openJob(jobId, options);
       return true;
     },

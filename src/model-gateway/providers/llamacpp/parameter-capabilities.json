@@ -1,5 +1,6 @@
 {
   "provider": "llamacpp",
+  "streamsFullReasoning": true,
   "parameters": {
     "temperature": { "path": ["temperature"], "min": 0 },
     "top_p": { "path": ["top_p"], "min": 0, "max": 1 },

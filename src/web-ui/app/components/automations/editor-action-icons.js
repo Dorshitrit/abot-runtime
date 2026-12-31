@@ -10,7 +10,8 @@ const EDITOR_ACTION_ICONS = {
   restore: '<path d="M3 11a9 9 0 1 1 2.6 7.4M3 4v7h7"/>',
   undo: '<path d="m9 4-6 6 6 6M3 10h11a7 7 0 0 1 7 7v3"/>',
   delete: '<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>',
-  manage: '<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/>',
+  manage: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+  templates: '<path d="M4 4h16v16H4zM4 10h16M10 10v10"/>',
 };
 
 export function renderAutomationEditorIcon(name) {

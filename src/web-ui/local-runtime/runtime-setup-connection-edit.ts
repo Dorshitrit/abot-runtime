@@ -1,3 +1,4 @@
+import { applyRuntimeSetupExecution } from "./runtime-setup-execution.js";
 import { resolveRuntimeSetupCredentialEnvironment } from "./runtime-setup-auth.js";
 import { commitRuntimeSetupEdit } from "./runtime-setup-edit-transaction.js";
 import {
@@ -105,8 +106,10 @@ export async function editRuntimeSetupConnection(params: {
           const sameModel = saved.provider === providerId && saved.model === params.input.model;
           const options = { ...setupConfigMap(saved.options) };
           if (!sameModel) delete options.temperature;
-          const generation = setupConfigMap(saved.generation);
-          const retainsSavedGeneration = sameModel && Object.hasOwn(saved, "generation");
+          // The wizard owns this override. Inherit and Thinking off both omit it.
+          const generation = { ...setupConfigMap(saved.generation) };
+          if (providerId === "llamacpp") delete generation.reasoningBudget;
+          const retainsSavedGeneration = sameModel && Object.keys(generation).length > 0;
           if (retainsSavedGeneration)
             modelTemplate.generation = { ...setupConfigMap(modelTemplate.generation), ...generation };
           const modelConfig = buildModelConfig(
@@ -119,6 +122,7 @@ export async function editRuntimeSetupConnection(params: {
             params.input,
             undefined,
           );
+          applyRuntimeSetupExecution(modelConfig, params.input, { saved });
           const memory = setupConfigMap(source.config.longTermMemory);
           const retained = retainSetupConnectionProviders({
             providers,

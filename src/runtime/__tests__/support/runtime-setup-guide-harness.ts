@@ -1,4 +1,5 @@
 import { vi } from "vitest";
+import type { RequestExecutionPolicyId } from "../../../shared/request-execution-policy.js";
 import {
   createRuntimeSetupGuide,
   type RuntimeSetupGuideDependencies,
@@ -31,11 +32,14 @@ export function createGuideHarness(
 ) {
   const listeners = new Map<string, (event: any) => void>();
   const action = { focus: vi.fn() };
-  const submitAction = { focus: vi.fn(), textContent: "" };
+  const submitAction = { focus: vi.fn(), textContent: "", disabled: false };
   const title = { focus: vi.fn() };
   const fields = Object.fromEntries(
     [
       "provider",
+      "execution-policy",
+      "model-tables",
+      "tables-access",
       "model-id",
       "context-window",
       "prompt-cache",
@@ -95,6 +99,7 @@ export function createGuideHarness(
     },
     set innerHTML(value: string) {
       markup = value;
+      submitAction.disabled = /<button\b[^>]*type="submit"[^>]*\sdisabled\b/.test(value);
       pluginElements.clear();
       for (const input of value.matchAll(/<input\b[^>]*>/g)) {
         const name = input[0].match(/data-runtime-setup-field="([^"]+)"/)?.[1];
@@ -136,6 +141,13 @@ export function createGuideHarness(
       if (selector === '[data-runtime-setup-action="check"]') return action;
       if (selector === '.runtime-setup-action[type="submit"]') return submitAction;
       if (selector === "[data-runtime-setup-title]") return title;
+      if (selector === "[data-setup-profile-tables]" && markup.includes("data-setup-profile-tables"))
+        return {
+          set innerHTML(content: string) {
+            markup = markup.replace(/<div data-setup-profile-tables[^>]*>[\s\S]*?<\/div>/u,
+              () => `<div data-setup-profile-tables>${content}</div>`);
+          },
+        };
       if (selector === "#runtimeSetupError-context-window")
         return {
           remove: () => {
@@ -216,6 +228,12 @@ export function createGuideHarness(
     open,
     changeProvider: (value: string) =>
       dispatch("change", { runtimeSetupField: "provider" }, value),
+    chooseRoute: (value: RequestExecutionPolicyId) =>
+      dispatch("change", { runtimeSetupField: "execution-policy" }, value),
+    inputTables: (name: "model-tables" | "tables-access", checked: boolean) => {
+      Object.assign(fields[name], { type: "checkbox", checked });
+      dispatch("input", { runtimeSetupField: name });
+    },
     inputPromptCache: (value: boolean) => {
       Object.assign(fields["prompt-cache"]!, { type: "checkbox", checked: value });
       dispatch("input", { runtimeSetupField: "prompt-cache" });
@@ -238,6 +256,8 @@ export function createGuideHarness(
       dispatch("input", { runtimeSetupField: "embedding-connection-id" }, value),
     inputEmbeddingKey: (value: string) =>
       dispatch("input", { runtimeSetupField: "embedding-key" }, value),
+    chooseEmbeddingModel: (value: string) =>
+      dispatch("change", { runtimeSetupField: "embedding-choice" }, value),
     changeEmbeddingProvider: (value: string) =>
       dispatch("change", { runtimeSetupField: "embedding-provider" }, value),
     skipToReview: async () => {

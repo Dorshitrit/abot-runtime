@@ -12,6 +12,7 @@ async function saveExisting(
   harness: ReturnType<typeof createModelWizardHarness>,
 ) {
   await harness.wizard.open({ providerId: "local" });
+  harness.chooseRoute("execution-agent-v1");
   harness.input("model-id", "new-model");
   harness.click("next");
   harness.click("finish");

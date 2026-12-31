@@ -1,32 +1,14 @@
+import { renderViewTabs } from "../view-tabs.js";
 import { renderModelPromptCache } from "./prompt-cache.js";
 import { renderModelReasoningSummary } from "./reasoning-summary.js";
 import { isTokenBudgetModel, renderReasoningBudget, renderReasoningEffort } from "./reasoning-budget.js";
 import { renderReasoningModeBudgets } from "./reasoning-mode-budgets.js";
 import { configRequiresRawRepair } from "./raw-config-repair.js";
 import { escapeAttribute, escapeHtml, textOf } from "../../lib/text-format.js";
-import { groupModelSelectorOptions } from "../../lib/model-selector-options.js";
+import { renderModelProfiles } from "./model-list.js";
 import { isConfigObject } from "./config-model.js";
 import { renderModelPluginPermissions } from "./model-plugin-permissions.js";
 import { modelParameterPresentation, renderModelParameters } from "./model-parameters.js";
-
-function modelListStatus(model, hasImage) {
-  if (model.registered === false) return "Not registered";
-  return hasImage ? "image input" : "text input";
-}
-
-function renderModelButton(model, selectedId) {
-  const active = model.id === selectedId;
-  const modalities = model.config?.capabilities?.inputModalities;
-  const hasImage = Array.isArray(modalities) && modalities.includes("image");
-  return `
-    <button class="config-model-button ${active ? "active" : ""}"
-      type="button" data-config-action="select-model"
-      data-model-id="${escapeAttribute(model.id)}"
-      aria-pressed="${active}" ${active ? 'aria-current="true"' : ""}>
-      <span>${escapeHtml(model.config?.label || model.id)}</span>
-      <small>${escapeHtml(modelListStatus(model, hasImage))}</small>
-    </button>`;
-}
 
 function renderModelRegistrationAction(model) {
   if (model.registered === false)
@@ -35,16 +17,23 @@ function renderModelRegistrationAction(model) {
   return `<button type="button" data-config-action="remove-model" data-id="${escapeAttribute(model.id)}">Remove model</button>`;
 }
 
-function renderContextWindowField(model, renderConfigInput) {
+function renderContextWindowField(model, renderConfigInput, parameters) {
+  const input = renderConfigInput(model, ["contextWindowTokens"], {
+    type: "number", min: "1", step: "1",
+  });
+  if (!parameters) return `<label><span>Context (tokens)</span>${input}</label>`;
   const source = model.config?.contextWindowTokens === undefined ? "Not configured" : "Saved config";
-  return `<div class="config-model-parameter" role="group" aria-label="Context window">
-    <div class="config-model-parameter-header"><span class="config-model-parameter-name">Context window</span>
-      <span class="config-model-parameter-source">${source}</span>
+  return `<div class="config-model-context" role="group" aria-label="Context window">
+    <div class="config-model-parameter-header">
+      <span>Context (tokens)</span>
       <details class="config-model-parameter-info"><summary aria-label="About Context window">i</summary>
         <div class="config-model-parameter-help"><p>Total context available to the model, including input and output tokens.</p></div>
       </details>
     </div>
-    <label><span class="sr-only">Context window</span>${renderConfigInput(model, ["contextWindowTokens"], { type: "number", min: "1", step: "1" })}</label>
+    <div class="config-model-context-value">
+      <label><span class="sr-only">Context (tokens)</span>${input}</label>
+      <span class="config-model-parameter-source">${source}</span>
+    </div>
   </div>`;
 }
 
@@ -62,34 +51,8 @@ export function createConfigModelRendering({
   renderFileActions,
   renderSelectOptions,
 }) {
-  function renderModelList(models, providerDisclosure = new Map()) {
-    const groups = groupModelSelectorOptions(models.map((model) => ({
-      providerId: textOf(model.config?.provider),
-      model,
-    })));
-    return `
-      <div class="config-model-list" aria-label="Model profiles">
-        <div class="config-model-list-title">
-          <span>Model profiles</span>
-          <small>${escapeHtml(String(models.length))}</small>
-        </div>
-        ${groups
-          .map(({ id, options }, index) => {
-            const provider = id || "Unassigned provider";
-            const open = providerDisclosure.get(id) ?? (index === 0);
-            return `
-              <details class="config-model-provider-group" data-model-provider="${escapeAttribute(id)}" ${open ? "open" : ""}>
-                <summary class="config-model-provider-heading">
-                  <span>${escapeHtml(provider)}</span><small>${options.length}</small>
-                </summary>
-                <div class="config-model-provider-models">
-                  ${options.map(({ model }) => renderModelButton(model, state.selectedConfigModelId)).join("")}
-                </div>
-              </details>`;
-          })
-          .join("")}
-      </div>
-    `;
+  function renderModelList(models, providerDisclosure) {
+    return renderModelProfiles(models, state, providerDisclosure);
   }
 
   function renderCalibrationFormat(file, path) {
@@ -176,6 +139,110 @@ export function createConfigModelRendering({
     `;
   }
 
+  function renderModelGeneral(model, parameters) {
+    return `
+      <div class="config-form-panel">
+        <div class="config-field-grid model-basics">
+          <label><span>Display name</span>${renderConfigInput(model, ["label"])}</label>
+          <label><span>Connection</span>${renderConfigInput(
+            model,
+            ["provider"],
+            { type: "select", values: configProviderOptions() },
+          )}</label>
+          <label class="config-model-id"><span>Model ID</span>${renderConfigInput(model, ["model"])}</label>
+          ${renderContextWindowField(model, renderConfigInput, parameters)}
+        </div>
+        ${renderExecutionRoute(model)}
+      </div>
+    `;
+  }
+
+  function renderModelDefaults(model, parameters) {
+    const dashboard = state.configDashboard;
+    const supported = isTokenBudgetModel(model, dashboard);
+    const modeBudgets = renderReasoningModeBudgets(model, ["generation"], renderConfigInput, { supported });
+    const fields = parameters
+      ? renderModelParameters(model, ["generation"], parameters, { advancedFields: modeBudgets })
+      : `<label><span>Temperature</span>${renderConfigInput(
+          model,
+          ["generation", "temperature"],
+          { type: "number", step: "0.01" },
+        )}</label>
+        <label><span>Top P</span>${renderConfigInput(
+          model,
+          ["generation", "topP"],
+          { type: "number", step: "0.01" },
+        )}</label>
+        ${renderReasoningEffort(model, ["generation"], renderConfigInput, dashboard)}
+        ${renderReasoningBudget(model, ["generation"], renderConfigInput, { supported, dashboard })}
+        ${modeBudgets}`;
+    return `
+      <div class="config-form-panel">
+        <div class="config-form-panel-title config-model-defaults-title">
+          <div class="config-model-defaults-heading">
+            <strong>Model defaults</strong>
+            ${renderConfigInput(model, ["supportsThinking"], {
+              type: "boolean",
+              label: "Supports reasoning controls",
+            })}
+          </div>
+          <span>Unchecked uses the provider’s default reasoning; it does not disable thinking. When supported, the request mode and reasoning settings choose the effort.</span>
+        </div>
+        <div class="config-field-grid config-model-generation">
+          ${fields}
+          ${renderModelReasoningSummary(model, dashboard)}
+        </div>
+        ${renderModelPromptCache(model, dashboard)}
+      </div>
+    `;
+  }
+
+  function renderCalibrationSection(model) {
+    const calibration = isConfigObject(model.config?.calibration)
+      ? model.config.calibration
+      : {};
+    const calibrationCards = Object.entries(calibration)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([stepId, profile]) => renderCalibrationCard(model, stepId, profile))
+      .join("");
+    const count = Object.keys(calibration).length;
+    const availableCalibrationProfiles = configStepOptions().filter(
+      (step) => !Object.prototype.hasOwnProperty.call(calibration, step),
+    );
+    return `
+      <section>
+        <h4 class="model-settings-heading">
+          Invocation calibration
+          <small>${count} ${count === 1 ? "profile" : "profiles"}</small>
+        </h4>
+        <div class="config-calibration-section-body">
+          <div class="config-add-row compact">
+            <label>
+              <span>Add profile</span>
+              <select data-new-calibration-key>
+                <option value="">Choose invocation profile</option>
+                ${renderSelectOptions(availableCalibrationProfiles)}
+              </select>
+            </label>
+            <button
+              type="button"
+              data-config-action="add-calibration"
+              data-kind="model"
+              data-id="${escapeAttribute(model.id)}"
+              ${availableCalibrationProfiles.length ? "" : "disabled"}
+            >Add</button>
+          </div>
+          <div class="config-calibration-grid">
+            ${
+              calibrationCards ||
+              '<div class="empty-state compact">No calibration entries</div>'
+            }
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
   function renderSelectedModelEditor(models) {
     const model =
       models.find((item) => item.id === state.selectedConfigModelId) ||
@@ -191,22 +258,14 @@ export function createConfigModelRendering({
       )
     )
       return `${renderModelRegistrationAction(model)}<p class="error-text">Repair this linked file in the configuration repair section before editing model settings.</p>`;
-    const calibration = isConfigObject(model.config?.calibration)
-      ? model.config.calibration
-      : {};
     const parameters = modelParameterPresentation(state, model, ["generation"]);
-    const modeBudgets = renderReasoningModeBudgets(model, ["generation"], renderConfigInput, { supported: isTokenBudgetModel(model, state.configDashboard) });
-    const calibrationCards = Object.entries(calibration)
-      .sort(([left], [right]) => left.localeCompare(right))
-      .map(([stepId, profile]) => renderCalibrationCard(model, stepId, profile))
-      .join("");
-    const calibrationSectionKey = configFileKey(model);
-    const calibrationSectionExpanded = state.expandedCalibrationSections.has(
-      calibrationSectionKey,
-    );
-    const availableCalibrationProfiles = configStepOptions().filter(
-      (step) => !Object.prototype.hasOwnProperty.call(calibration, step),
-    );
+    const tools = renderModelPluginPermissions(model, state.modelPluginCatalog, modelPluginViewState);
+    const items = [
+      { id: "general", label: "General", content: renderModelGeneral(model, parameters) },
+      { id: "parameters", label: "Parameters", content: renderModelDefaults(model, parameters) },
+    ];
+    if (tools) items.push({ id: "tools", label: "Tools", content: tools });
+    items.push({ id: "calibration", label: "Calibration", content: renderCalibrationSection(model) });
     return `
       <section class="config-section config-model-editor">
         <div class="config-section-header">
@@ -224,89 +283,7 @@ export function createConfigModelRendering({
             ${renderModelRegistrationAction(model)}
           </div>
         </div>
-        <div class="config-form-panel">
-          <div class="config-form-panel-title config-model-defaults-title">
-            <div class="config-model-defaults-heading">
-              <strong>Model defaults</strong>
-              ${renderConfigInput(model, ["supportsThinking"], {
-                type: "boolean",
-                label: "Supports reasoning controls",
-              })}
-            </div>
-            <span>Unchecked uses the provider’s default reasoning; it does not disable thinking. When supported, the request mode and reasoning settings choose the effort.</span>
-          </div>
-          <div class="config-field-grid model-basics">
-            <label><span>Label</span>${renderConfigInput(model, ["label"])}</label>
-            <label><span>Provider</span>${renderConfigInput(
-              model,
-              ["provider"],
-              { type: "select", values: configProviderOptions() },
-            )}</label>
-            <label><span>Model</span>${renderConfigInput(model, ["model"])}</label>
-            ${parameters ? renderModelParameters(model, ["generation"], parameters, {
-              reasoningFields: renderContextWindowField(model, renderConfigInput), advancedFields: modeBudgets,
-            }) : `<label><span>Temperature</span>${renderConfigInput(
-              model,
-              ["generation", "temperature"],
-              { type: "number", step: "0.01" },
-            )}</label>
-            <label><span>Top P</span>${renderConfigInput(
-              model,
-              ["generation", "topP"],
-              { type: "number", step: "0.01" },
-            )}</label>`}
-            ${!parameters ? `<label><span>Context window</span>${renderConfigInput(
-              model,
-              ["contextWindowTokens"],
-              { type: "number", min: "1", step: "1" },
-            )}</label>` : ""}
-            ${!parameters ? renderReasoningEffort(model, ["generation"], renderConfigInput, state.configDashboard) : ""}
-            ${!parameters ? renderReasoningBudget(model, ["generation"], renderConfigInput, { supported: isTokenBudgetModel(model, state.configDashboard), dashboard: state.configDashboard }) : ""}
-            ${!parameters ? modeBudgets : ""}
-            ${renderModelReasoningSummary(model, state.configDashboard)}
-          </div>
-          ${renderModelPromptCache(model, state.configDashboard)}
-          ${renderExecutionRoute(model)}
-        </div>
-        ${renderModelPluginPermissions(model, state.modelPluginCatalog, modelPluginViewState)}
-        <details
-          class="config-calibration-section"
-          data-calibration-section-key="${escapeAttribute(calibrationSectionKey)}"
-          ${calibrationSectionExpanded ? "open" : ""}
-        >
-          <summary class="config-calibration-section-title">
-            <span>Invocation calibration</span>
-            <small>${escapeHtml(
-              Object.keys(calibration).length === 1
-                ? "1 profile"
-                : `${Object.keys(calibration).length} profiles`,
-            )}</small>
-          </summary>
-          <div class="config-calibration-section-body">
-            <div class="config-add-row compact">
-              <label>
-                <span>Add profile</span>
-                <select data-new-calibration-key>
-                  <option value="">Choose invocation profile</option>
-                  ${renderSelectOptions(availableCalibrationProfiles)}
-                </select>
-              </label>
-              <button
-                type="button"
-                data-config-action="add-calibration"
-                data-kind="model"
-                data-id="${escapeAttribute(model.id)}"
-                ${availableCalibrationProfiles.length ? "" : "disabled"}
-              >Add</button>
-            </div>
-            <div class="config-calibration-grid">
-              ${
-                calibrationCards ||
-                '<div class="empty-state compact">No calibration entries</div>'
-              }
-            </div>
-          </div>
-        </details>
+        ${renderViewTabs({ id: "model-editor", label: "Model settings", items })}
       </section>
     `;
   }

@@ -1,4 +1,5 @@
 import { vi } from "vitest";
+import type { RequestExecutionPolicyId } from "../../../shared/request-execution-policy.js";
 import {
   createModelSetupWizard,
   type ModelSetupWizardDependencies,
@@ -99,6 +100,11 @@ export function createModelWizardHarness(
       .find((entry) => entry.value === value)!;
     element.dispatch("change");
   }
+  function chooseRoute(value: RequestExecutionPolicyId) {
+    dialog
+      .querySelector(`[data-runtime-setup-field="execution-policy"][value="${value}"]`)!
+      .dispatch("change");
+  }
   function click(action: string) {
     dialog.querySelector(`[data-model-action="${action}"]`)?.dispatch("click");
   }
@@ -115,6 +121,7 @@ export function createModelWizardHarness(
     field,
     input,
     choose,
+    chooseRoute,
     click,
     settled,
     requests,

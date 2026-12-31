@@ -49,6 +49,7 @@ test("one Escape cancels an unsaved Memory edit and the next Escape returns to C
   view.mount(root);
   await controller.load();
   root.querySelector('[data-memory-management-action="edit"]')!.dispatch("click");
+  expect(root.querySelector("[data-memory-dialog]")?.open).toBe(true);
   const input = root.querySelector("[data-memory-editor-content]")!;
   input.value = "Discard this change";
   input.focus();
@@ -59,6 +60,7 @@ test("one Escape cancels an unsaved Memory edit and the next Escape returns to C
 
   await pressEscape(input, documentEvents);
   expect(root.querySelector("[data-memory-editor-content]")).toBeNull();
+  expect(root.querySelector("[data-memory-dialog]")).toBeNull();
   expect(root.textContent).toContain(record.content);
   expect(client.updateLongTermMemory).not.toHaveBeenCalled();
   expect(shell.activeWorkspace()).toBe("memory");

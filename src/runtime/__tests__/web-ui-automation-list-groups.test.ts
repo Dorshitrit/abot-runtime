@@ -1,6 +1,8 @@
 import { describe, expect, test, vi } from "vitest";
 import { FakeElement } from "./support/fake-element.js";
 // @ts-expect-error Browser-only JavaScript module has no declaration surface.
+import { renderAutomationLibraryTabs } from "../../web-ui/app/components/automations/library-tabs.js";
+// @ts-expect-error Browser-only JavaScript module has no declaration surface.
 import { renderAutomationList } from "../../web-ui/app/components/automations/list.js";
 // @ts-expect-error Browser-only JavaScript module has no declaration surface.
 import { createAutomationsWorkspace } from "../../web-ui/app/components/automations/workspace.js";
@@ -21,7 +23,8 @@ function createRoot() {
 
 function renderList(automations?: Automation[], archived = false) {
   const { root } = createRoot();
-  root.innerHTML = renderAutomationList({ automations, loading: false, error: "" }, { archived });
+  const snapshot = { automations, loading: false, error: "" };
+  root.innerHTML = renderAutomationLibraryTabs(snapshot, renderAutomationList(snapshot, { archived }));
   return root;
 }
 
@@ -86,9 +89,22 @@ describe("automation list groups", () => {
       { ...automation("new", "archived", 2), updatedAt: "2026-10-05T10:30:00Z" },
     ], true);
     expect(automationIds(root)).toEqual(["new", "old"]);
-    expect(root.querySelectorAll("[data-automation-list-group]")).toHaveLength(0);
+    expect(root.querySelectorAll("[data-automation-list-group]").map((group) => group.dataset.automationListGroup))
+      .toEqual(["archived"]);
     expect(root.querySelector("[data-state]")?.dataset.state).toBe("archived");
     expect(root.querySelector('[data-automation-list-filter="archived"]')?.attributes.get("aria-pressed")).toBe("true");
+  });
+
+  test("escapes automation titles and revision labels while preserving the open target", () => {
+    const title = '<img src="test" onerror="bad()">';
+    const id = 'a" onclick="bad()';
+    const root = renderList([{ ...automation(id, "active", 3), title }]);
+    const row = root.querySelector("[data-select-automation]")!;
+    expect(row.dataset.selectAutomation).toBe(id);
+    expect(row.querySelector("strong")?.textContent).toBe(title);
+    expect(row.attributes.has("onclick")).toBe(false);
+    expect(row.querySelector("img")).toBeNull();
+    expect(row.textContent).toContain("Draft 5 · Published 3 · No runs yet");
   });
 
   test("rows in both groups still open their original automation and regroup after publication", () => {

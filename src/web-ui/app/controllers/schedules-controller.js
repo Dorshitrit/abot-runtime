@@ -1,4 +1,5 @@
 import { createEventRefresh } from "../lib/event-refresh.js";
+import { readPersonalPreferences, scheduleDefaults } from "../lib/personal-preferences.js";
 import {
   canManageSchedule,
   matchesScheduleFilter,
@@ -47,6 +48,7 @@ export function createSchedulesController({
   let historySettled = false;
   let nextRefreshOptions = null;
   let refreshDeferred = false;
+  let preferredZone;
   const eventRefresh = createEventRefresh({
     canRefresh: canRefreshVisibleSchedules,
     refresh: () => {
@@ -226,6 +228,7 @@ export function createSchedulesController({
     const readSelectionRevision = selectionRevision;
     const environmentChanged = state.environmentId !== environmentId;
     if (environmentChanged) {
+      preferredZone = undefined;
       Object.assign(state, {
         environmentId,
         jobs: [],
@@ -245,12 +248,14 @@ export function createSchedulesController({
     state.loading = !background;
     if (!background) publish();
     try {
-      const [jobs, sessions, models] = await Promise.all([
+      const [jobs, sessions, models, preferences] = await Promise.all([
         client.listSchedules(environmentId),
         client.listSessions(environmentId),
         client.listModels(environmentId),
+        readPersonalPreferences(client, environmentId),
       ]);
       if (!hasCurrentListRead(revision, environmentId)) return;
+      preferredZone = preferences.timeZone;
       state.jobs = jobs.jobs || [];
       state.sessions = sessions.sessions || [];
       state.models = models.profiles || [];
@@ -372,7 +377,7 @@ export function createSchedulesController({
     state.editor = {
       job: state.jobs.find((job) => job.id === jobId) || null,
       environmentId: getEnvironmentId(),
-      initialValues,
+      initialValues: jobId ? initialValues : scheduleDefaults(initialValues, preferredZone),
       focusPermissions,
     };
     publish();

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { ChatMessage } from "../../model-gateway/types.js";
 import {
   configureDebugLogger,
   resetDebugLoggerConfig,
@@ -9,6 +10,7 @@ import { runRequestRunner } from "../request/runner.js";
 import {
   createRootInvalidOutputLedger,
   createRootInvalidOutputRequest,
+  INVALID_OUTPUT_MODEL_POLICY,
 } from "./support/root-invalid-output-fixture.js";
 
 beforeEach(() => configureDebugLogger({ enabled: false }));
@@ -95,6 +97,36 @@ test("respond without a body explicitly defers to the existing response step", a
   expect(invoke.mock.calls.map(([input]) => input.modelStep)).toEqual([
     "execution.decision", "execution.response",
   ]);
+  expect(request.onAnswerToken).toHaveBeenCalledExactlyOnceWith(answer);
+});
+
+test("only the looping EA decision retry gets a system hint, even when its deferred answer also loops", async () => {
+  const answer = "A complete deferred answer.";
+  const loop: ModelGatewayClient["invoke"] = async (input) => {
+    input.onThinking?.("cycle ".repeat(510));
+    return { text: "discard this buffered response", meta: {} };
+  };
+  const invoke = vi.fn<ModelGatewayClient["invoke"]>()
+    .mockImplementationOnce(loop)
+    .mockResolvedValueOnce({ text: respond(), meta: {} })
+    .mockImplementationOnce(loop)
+    .mockResolvedValueOnce({ text: answer, meta: {} });
+  const request = createRootInvalidOutputRequest(invoke, "execution-agent-v1", {
+    modelPolicy: { ...INVALID_OUTPUT_MODEL_POLICY, providers: { test: { type: "llamacpp" } } },
+  });
+
+  await expect(runRequestRunner(request)).resolves.toMatchObject({ output: answer });
+  const calls = invoke.mock.calls.map(([input]) => input);
+  expect(calls.map(input => input.modelStep)).toEqual([
+    "execution.decision", "execution.decision", "execution.response", "execution.response",
+  ]);
+  const original = calls[0]!.messages as readonly ChatMessage[];
+  const retry = calls[1]!.messages as readonly ChatMessage[];
+  expect(retry).toEqual([...original, { role: "system", content: expect.stringMatching(/\S/) }]);
+  const hint = retry.at(-1)!;
+  expect(original).not.toContainEqual(hint);
+  expect(calls[2]!.messages).not.toContainEqual(hint);
+  expect(calls[3]!.messages).toEqual(calls[2]!.messages);
   expect(request.onAnswerToken).toHaveBeenCalledExactlyOnceWith(answer);
 });
 

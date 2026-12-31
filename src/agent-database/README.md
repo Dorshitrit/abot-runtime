@@ -79,9 +79,19 @@ When space allows, the Supervisor's initial decision receives a short explanatio
 of what it can search. Active tables can hold personal lists and records,
 including journal entries saved there. If there are no active tables, the
 explanation says so. It also states whether the separate Agent Notes journal
-has content. Neither the Supervisor nor its Workers can read or edit Agent Notes.
+has content. By default, neither the Supervisor nor its Workers can read or edit Agent Notes.
 This guidance contains no table names, rows or note text. If it is omitted,
 the Supervisor cannot infer that the tables or notes are empty.
+
+In **Tables → Agent Notes**, the owner can separately share preferences and
+the summary with a specific Supervisor profile. This grant is read-only and
+uses the exact profile ID. Both Tables permissions above still apply. Details
+and the list of grants are never shared. The grant follows the profile ID,
+so revoke it before reusing an ID for another model. The summary and reply
+defaults are offered only for the selected Supervisor's final answer, subject
+to the same space check as the Execution Agent. Workers receive no Agent Notes
+operations or text. Models working on an authorized request use its common
+clock, including the chosen time zone for relative dates and scheduling.
 
 When active tables and a Worker read are available, initial routing can also
 remind the Supervisor that memory and saved records are separate sources.
@@ -104,16 +114,30 @@ the original profile and an uninterrupted environment grant.
 The pinned system table has one fixed row. Its Summary (`notes`, up to 800
 Unicode code points) holds essentials for future conversations. Details
 (`details`, up to 8,000) holds additional information for explicit lookup.
-Both fields share the environment's snapshot, lock, revision and change
-receipts. Missing details read as empty, so existing summaries need no migration.
+Optional personal preferences and Supervisor sharing choices live on this
+same record. All fields share the environment's snapshot, lock, revision and
+change receipts. Existing records need no migration. Missing details read
+as empty and missing sharing choices grant no Supervisor access.
 A regular table named Agent Notes stays separate.
 
-Users can edit either field even with agent access disabled. Each save sends
-only changed fields with the observed revision. An empty string clears just
-that field. The system table has no structural operations or Trash entries.
+Users can edit the record even with agent access disabled. Each save sends
+only changed fields with the observed revision. An empty string clears a
+text field. The system table has no structural operations or Trash entries.
+
+Only the user can replace `preferences` or `sharedWith`. Omitting a field preserves
+it, including when an Execution Agent updates free text. Preferences are an
+object with optional `firstName` (up to 55 Unicode code points), `preferredLanguage`
+(two-letter language code), `timeZone` (IANA zone) and `responseStyle` (`concise`,
+`detailed`, `step_by_step` or `technical`). Send `{}` to clear preferences. Send an
+empty array to revoke all profile grants. Home reads only the name, preferred
+language and time zone, even when agent access is off. It never receives the
+summary, details or grants. With access off, the onboarding preferences write
+requires the observed disabled access revision under the storage lock.
+New schedules can use the preferred zone. Explicit schedule zones take
+priority and existing jobs retain their own settings.
 
 When access is on, ordinary Execution Agent decisions and responses receive
-the current summary and a flag indicating whether details exist. No detail text
+the current summary, preferences and a flag indicating whether details exist. No detail text
 enters the automatic reference. The model input budget includes the entire
 summary, the other messages and the output and safety reserves. The summary
 is omitted in full if it would leave fewer than 2,048 input tokens for the next
@@ -147,7 +171,7 @@ The request body limit is 4 MiB.
 
 | Path under `/web-api/runtime/tables/` | Kinds |
 | --- | --- |
-| `query` | `catalog`, `rows`, `trash`, `notes` |
+| `query` | `catalog`, `rows`, `trash`, `notes`, `preferences`, `personalization-options` |
 | `change` | `create`, `schema`, `rows`, `deleteTable`, `restore`, `purge`, `notes` |
 | `access` | Read with `{}` or update with `{enabled, expectedRevision}`. Both return `{enabled, revision}`. |
 
@@ -182,7 +206,7 @@ controls apply.
 Agent access defaults to disabled at revision zero. A small, separate
 `*.access.json` file holds the setting for each environment. While disabled,
 discovery reads only that file. When enabled, each request caches the
-names, summary, revision and details-presence flag until the database file changes. Invalid settings
+names, summary, preferences, revision and details-presence flag until the database file changes. Invalid settings
 block agent access and preserve user data.
 
 This implementation is for personal datasets. It reads the whole snapshot and

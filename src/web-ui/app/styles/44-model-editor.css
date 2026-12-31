@@ -1,0 +1,158 @@
+.config-dashboard:has(#configModelsPanel:not([hidden])) > .config-summary {
+  display: none;
+}
+
+/* The editor shares its available width with the model list. */
+.config-model-editor {
+  container: model-editor / inline-size;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 13px;
+}
+
+.config-model-editor > .config-section-header {
+  gap: 12px;
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.config-model-editor .config-file-meta h3 {
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-3xl);
+  font-weight: 550;
+}
+
+.config-model-editor .config-file-meta p {
+  margin: 0;
+}
+
+.config-model-editor .config-file-actions {
+  max-width: 100%;
+}
+
+.config-model-editor .view-tab-panel {
+  padding-top: 18px;
+}
+
+.config-model-editor .config-form-panel {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.config-model-editor .config-field-grid.model-basics {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 11px;
+}
+
+.config-model-editor .model-basics > :is(label, .config-model-context) {
+  display: grid;
+  grid-template-columns: minmax(9rem, 26%) minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 14px;
+}
+
+.config-model-editor .model-basics > label > span,
+.config-model-context .config-model-parameter-header {
+  color: var(--config-muted);
+  font-size: var(--font-size-sm);
+}
+
+.config-model-id input {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+}
+
+.config-model-context {
+  position: relative;
+}
+
+.config-model-context .config-model-parameter-header {
+  position: static;
+}
+
+.config-model-context .config-model-parameter-help {
+  max-width: 22rem;
+}
+
+.config-model-context-value {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.config-model-context-value > label {
+  flex: 0 1 10rem;
+}
+
+.model-basics input[type="number"] {
+  max-width: 10rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.config-model-editor .config-model-generation,
+.config-model-generation .config-model-parameter-grid {
+  gap: 16px;
+  align-items: start;
+}
+
+.config-model-editor .config-model-generation {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.config-model-generation .config-model-parameters {
+  padding-top: 0;
+}
+
+.config-model-generation .config-model-parameter,
+.config-model-generation .config-model-parameter-grid > label {
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+.config-model-generation .config-model-parameter-group,
+.config-model-generation .config-model-parameter-advanced {
+  padding-top: 16px;
+  border-top: 1px solid var(--config-line);
+}
+
+.config-model-editor .config-model-defaults-heading,
+.config-model-editor .config-form-panel > .config-toggle {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+@container model-editor (max-width: 560px) {
+  .config-model-editor > .config-section-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .config-model-editor .config-file-actions {
+    justify-content: flex-start;
+  }
+
+  .config-model-editor .config-model-generation,
+  .config-model-editor .config-calibration-meta {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .config-model-editor .config-calibration-card .config-field-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container model-editor (max-width: 420px) {
+  .config-model-editor .config-calibration-card .config-field-grid,
+  .config-model-editor .config-add-row.compact,
+  .config-model-editor .model-basics > :is(label, .config-model-context) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .config-model-editor .config-model-parameter-inputs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

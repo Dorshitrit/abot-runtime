@@ -4,7 +4,7 @@ import { renderWizardShell } from "../runtime-setup/wizard-shell.js";
 export function renderMemoryEmbeddingConnection(state, embedding) {
   const busy = state.applying || embedding.state.busy;
   const disabled = busy ? "disabled" : "";
-  const success = `<p class="runtime-setup-feedback">Embedding probe passed. Memory is configured. Apply the configuration to use it.</p>`;
+  const success = `<p class="runtime-setup-feedback">Connection test passed. Restart ABot to use this profile for memory. This applies other saved changes across environments too.</p>`;
   const feedback = state.error
     ? `<p class="runtime-setup-feedback error" role="alert">${escapeHtml(state.error)}</p>`
     : state.notice
@@ -12,7 +12,7 @@ export function renderMemoryEmbeddingConnection(state, embedding) {
       : "";
   const action = state.saved
     ? `<button type="button" class="runtime-setup-action" data-memory-connection-action="apply" ${disabled}>${state.applying ? "Applying…" : "Apply &amp; restart"}</button>`
-    : `<button type="submit" class="runtime-setup-action" ${busy || !embedding.state.loaded ? "disabled" : ""}>Test and save</button>`;
+    : `<button type="submit" class="runtime-setup-action" ${busy || !embedding.canSubmit() ? "disabled" : ""}>${escapeHtml(embedding.primaryLabel())}</button>`;
   return renderWizardShell({
     steps: ["Connection", "Apply"],
     step: state.saved ? 1 : 0,
@@ -21,7 +21,7 @@ export function renderMemoryEmbeddingConnection(state, embedding) {
       : "Add an embedding connection",
     description: state.saved
       ? "Your memory configuration is ready to apply."
-      : "Choose a connection and an embedding model for memory.",
+      : "After restart, Memory will use this connection. Existing memories may be sent to the selected provider for indexing.",
     content: `${state.saved ? success : embedding.markup()}${feedback}`,
     footer: `<button type="button" class="runtime-setup-secondary" data-memory-connection-action="close" ${disabled}>${state.saved ? "Close" : "Cancel"}</button>${action}`,
     busy,

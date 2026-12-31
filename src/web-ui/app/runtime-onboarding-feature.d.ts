@@ -28,6 +28,7 @@ export declare function createRuntimeOnboardingFeature(options: {
   reloadModels(): unknown | Promise<unknown>;
   reloadCatalog(): unknown | Promise<unknown>;
   setMessageStatus(message: string): void;
+  onSetupApplied?(): void | Promise<void>;
   onStateChange?(): void;
 }): {
   guide: ReturnType<typeof createRuntimeSetupGuide>;

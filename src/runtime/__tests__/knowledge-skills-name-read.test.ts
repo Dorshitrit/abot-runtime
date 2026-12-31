@@ -5,6 +5,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { createRegisteredToolNormalInvocationExecutor } from "../adapters/registered-tool-normal-invocations.js";
 import { createConfiguredToolRegistry } from "../capabilities/configured-tool-registry.js";
 import { createKnowledgeSkillsToolModule } from "../capabilities/knowledge-skills/tool-module.js";
+import { projectDiscoverableSkills } from "../knowledge-skills/discovery-availability.js";
 import { createRuntimeKnowledgeSkillStore } from "../knowledge-skills/personal-store.js";
 import { PERSONAL_SKILL_LIMITS } from "../knowledge-skills/personal-contracts.js";
 import { createKnowledgeSkillStore, KNOWLEDGE_SKILL_READ_MAX_ITEMS,
@@ -20,12 +21,46 @@ afterEach(async () => {
 });
 
 function fixture(source: KnowledgeSkillStore = createKnowledgeSkillStore([first, second, third])) {
-  const store = { list: vi.fn(source.list), read: vi.fn(source.read) };
+  const store = { ...source, list: vi.fn(source.list), read: vi.fn(source.read) };
   const tools = createConfiguredToolRegistry(undefined, [createKnowledgeSkillsToolModule(store)]);
   const read = (skillId: string) => tools.execute({ tool: "abot_skills", params: { action: "read_skill", skillId } });
   const readMany = (skillIds: string[]) => tools.execute({ tool: "abot_skills", params: { action: "read_skills", skillIds } });
   return { store, tools, read, readMany };
 }
+
+test("Studio discovery preserves exact name and ID reads, management and environment switches", async () => {
+  const root = await mkdtemp(join(tmpdir(), "studio-skill-"));
+  roots.push(root);
+  const store = createRuntimeKnowledgeSkillStore(root);
+  const f = fixture(store);
+  const id = "abot-studio";
+  const name = "ABot Studio";
+  const label = "Automation Builder (ABot Studio)";
+  const references = [name, id, label];
+  const studio = store.read(id)!;
+  expect(await store.builtinSkills.get(id)).toMatchObject({ name, skillId: id });
+  expect(projectDiscoverableSkills(store)).toContainEqual({ skillId: id, name: label, description: studio.description });
+  for (const reference of references) {
+    const result = await f.read(reference);
+    expect(JSON.parse(result.content)).toEqual(studio);
+    expect(result.data).toMatchObject({ skillTitle: name });
+  }
+  expect(JSON.parse((await f.readMany(references)).content)).toEqual({ skills: [studio] });
+  await store.builtinSkills.setEnabled(id, 1, false);
+  for (const reference of references)
+    expect(await f.read(reference)).toMatchObject({ ok: false, errorCode: "knowledge_skill_not_found" });
+  expect(projectDiscoverableSkills(store).some(skill => skill.skillId === id)).toBe(false);
+  await store.builtinSkills.setEnabled(id, 2, true);
+  expect(JSON.parse((await f.read(label)).content)).toEqual(studio);
+});
+
+test.each([third.name, third.skillId])("discovery labels cannot take over an existing name or ID %s", async discoveryName => {
+  const source = createKnowledgeSkillStore([{ ...first, discoveryName }, third]);
+  expect(projectDiscoverableSkills(source)[0]?.name).toBe(first.name);
+  const f = fixture(source);
+  expect(JSON.parse((await f.read(discoveryName)).content)).toMatchObject({ skillId: third.skillId });
+  expect(JSON.parse((await f.read(first.name)).content)).toMatchObject({ skillId: first.skillId });
+});
 
 test("a unique full Unicode name returns the existing single-document shape with its canonical ID", async () => {
   const f = fixture(createKnowledgeSkillStore([first]));

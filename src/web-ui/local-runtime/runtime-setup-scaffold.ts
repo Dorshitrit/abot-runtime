@@ -1,3 +1,4 @@
+import { applyRuntimeSetupExecution } from "./runtime-setup-execution.js";
 import { resolveRuntimeSetupCredentialEnvironment } from "./runtime-setup-auth.js";
 import {
   createRuntimeSetupDraft,
@@ -252,6 +253,9 @@ async function saveRuntimeSetupScaffold(
     params.input.contextWindowTokens,
     params.input,
   );
+  applyRuntimeSetupExecution(modelConfig, params.input, {
+    recovery: params.recoveryDraft, configPath: transaction.path,
+  });
   const rebasedRunner = rebaseRunnerInstructions(runnerTemplate, (file) =>
     relative(dirname(runnerPath), join(params.rootDir, file)),
   );

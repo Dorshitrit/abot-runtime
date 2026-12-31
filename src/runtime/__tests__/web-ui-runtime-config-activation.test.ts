@@ -11,6 +11,7 @@ function activationHarness({
   const status = { textContent: "" };
   const button = {
     disabled: false,
+    focus: vi.fn(),
     textContent: "Restart runtime",
     addEventListener: (_name: string, callback: () => Promise<void>) => {
       click = callback;
@@ -67,6 +68,27 @@ describe("saved configuration activation feedback", () => {
     expect(harness.status.textContent).toContain("Restart");
     expect(harness.button.textContent).toBe("Apply & restart");
     expect(harness.apply).not.toHaveBeenCalled();
+  });
+
+  test("review focuses the existing System control with scope warning without restarting", () => {
+    const harness = activationHarness();
+    harness.controller.reviewPending();
+    expect(harness.status.textContent).toContain("all other saved settings across environments");
+    expect(harness.button.focus).toHaveBeenCalledOnce();
+    expect(harness.button.textContent).toBe("Apply & restart");
+    expect(harness.apply).not.toHaveBeenCalled();
+  });
+
+  test("reverting profile changes clears only their own pending restart", () => {
+    const harness = activationHarness();
+    harness.controller.setMemoryPending(true);
+    expect(harness.button.textContent).toBe("Apply & restart");
+    harness.controller.setMemoryPending(false);
+    expect(harness.button.textContent).toBe("Restart runtime");
+    harness.controller.markPending();
+    harness.controller.setMemoryPending(true);
+    harness.controller.setMemoryPending(false);
+    expect(harness.button.textContent).toBe("Apply & restart");
   });
 
   test("restarts unchanged saved settings and keeps unsaved-edit protection", async () => {

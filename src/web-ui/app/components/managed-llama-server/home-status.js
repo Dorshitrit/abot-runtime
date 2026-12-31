@@ -30,8 +30,8 @@ export function managedServerHomeStatus(server, unavailable = false, localOnly =
     detail: server.errorCode ? server.errorCode.replaceAll("_", " ") : "Open to check the local server.",
   };
   if (!server.configured && !server.busy) return {
-    status: "Not set up", tone: "neutral", actionLabel: "Set up",
-    detail: "Set up local models without a terminal",
+    status: "Optional", tone: "neutral", actionLabel: "Set up",
+    detail: "Run models with ABot’s own server. External llama.cpp connections work independently.",
   };
   const [status, tone] = phases[server.phase] || ["Status unavailable", "neutral"];
   const count = server.settings?.models?.length || 0;

@@ -10,7 +10,7 @@ describe("individual plugin capability controls", () => {
   test("saves one exact tool through its native control and preserves the other tool", async () => {
     const harness = pluginCapabilityHarness();
     await harness.manager.load();
-    expect(harness.toolsPanel().hidden).toBe(true);
+    expect(harness.toolsPanel().hidden).toBe(false);
     harness.openTools();
     harness.toolsList().scrollTop = 140;
     await harness.changeCapability("read_file", false);
@@ -157,7 +157,7 @@ describe("individual plugin capability controls", () => {
       busy: false,
       message: "",
       error: "",
-      openPluginIds: new Set(["filesystem"]),
+      selectedPluginId: "filesystem",
     });
     expect(html).toContain('role="switch"');
     expect(html).toContain('aria-label="read_file in filesystem"');
@@ -167,21 +167,89 @@ describe("individual plugin capability controls", () => {
     expect(html).not.toContain("<img");
     expect(html).toContain("Parent &lt;disabled&gt;");
   });
-  test("opens tools inside the same card and returns focus with Back or Escape", async () => {
+  test("only mounts controls for the selected plugin and targets its exact ID after a remount", async () => {
+    const snapshot = structuredClone(capabilitySnapshot);
+    snapshot.plugins.push({ ...snapshot.plugins[0]!, id: "custom-files" });
+    const harness = pluginCapabilityHarness({ snapshot });
+    await harness.manager.load();
+    const choices = harness.root.querySelectorAll("[data-plugin-tools-open]");
+    expect(choices).toHaveLength(2);
+    expect(harness.toolsPanel().dataset.pluginToolsPanel).toBe("filesystem");
+    choices[1]!.dispatch("click");
+    harness.remount();
+    expect(harness.toolsPanel().dataset.pluginToolsPanel).toBe("custom-files");
+    expect(harness.root.querySelectorAll("[data-plugin-toggle]")).toHaveLength(1);
+    await harness.changeCapability("write_file", false);
+    expect(harness.dependencies.setPlugin).toHaveBeenCalledExactlyOnceWith({
+      pluginId: "custom-files",
+      capabilityId: "write_file",
+      enabled: false,
+    });
+    expect(harness.capabilityControl("write_file").checked).toBe(false);
+    expect(harness.snapshot.plugins[0]!.capabilities[1]!.enabled).toBe(true);
+    harness.opener().dispatch("click");
+    expect(harness.capabilityControl("write_file").checked).toBe(true);
+  });
+
+  test("toggles the whole plugin without targeting an individual tool", async () => {
     const harness = pluginCapabilityHarness();
     await harness.manager.load();
+    const master = harness.root.querySelector("[data-plugin-toggle]")!;
+    expect(master.checked).toBe(true);
+    await master.dispatch("click");
+    expect(harness.dependencies.setPlugin).toHaveBeenCalledExactlyOnceWith({
+      pluginId: "filesystem",
+      enabled: false,
+    });
+  });
+
+  test("shares a single accessible explanation for a disabled plugin", async () => {
+    const snapshot = structuredClone(capabilitySnapshot);
+    snapshot.plugins[0]!.pluginEnabled = false;
+    const harness = pluginCapabilityHarness({ snapshot });
+    await harness.manager.load();
+    expect(harness.root.innerHTML.match(/Enable filesystem to choose its tools/g)).toHaveLength(1);
+    expect(harness.root.innerHTML.match(/aria-describedby="plugin-tools-reason"/g)).toHaveLength(2);
+    expect(harness.capabilityControl("read_file").disabled).toBe(true);
+    expect(harness.capabilityControl("write_file").disabled).toBe(true);
+    expect(harness.root.querySelector("[data-plugin-toggle]")!.disabled).toBe(false);
+  });
+
+  test("keeps selection when switching views with the keyboard", async () => {
+    const snapshot = structuredClone(capabilitySnapshot);
+    snapshot.plugins.push({ ...snapshot.plugins[0]!, id: "other" });
+    const harness = pluginCapabilityHarness({ snapshot });
+    await harness.manager.load();
+    harness.root.querySelectorAll("[data-plugin-tools-open]")[1]!.dispatch("click");
+    const press = (index: number, key: string) => {
+      const tab = harness.root.querySelectorAll("[data-view-control]")[index]!;
+      const event = { key, preventDefault: vi.fn(), stopPropagation: vi.fn() };
+      tab.dispatch("keydown", event);
+      expect(event.preventDefault).toHaveBeenCalledOnce();
+    };
+    press(0, "ArrowRight");
+    expect(harness.manager.activeTab()).toBe("discover");
+    press(1, "Home");
+    expect(harness.manager.activeTab()).toBe("installed");
+    expect(harness.toolsPanel().dataset.pluginToolsPanel).toBe("other");
+    expect(harness.dependencies.setPlugin).not.toHaveBeenCalled();
+  });
+
+  test("returns from mobile details to the plugin list with Back or Escape", async () => {
+    const harness = pluginCapabilityHarness({ narrow: true });
+    await harness.manager.load();
     expect(harness.toolsPanel().hidden).toBe(true);
-    expect(harness.front().inert).toBe(false);
+    expect(harness.opener().hidden).toBe(false);
     harness.openTools();
     expect(harness.toolsPanel().hidden).toBe(false);
-    expect(harness.front().inert).toBe(true);
+    expect(harness.opener().hidden).toBe(true);
     expect(harness.document.activeElement).toBe(harness.back());
     harness.opener().focus();
     expect(harness.document.activeElement).toBe(harness.back());
     harness.toolsList().scrollTop = 120;
     harness.closeTools();
     expect(harness.toolsPanel().hidden).toBe(true);
-    expect(harness.front().inert).toBe(false);
+    expect(harness.opener().hidden).toBe(false);
     expect(harness.document.activeElement).toBe(harness.opener());
     harness.openTools();
     expect(harness.toolsList().scrollTop).toBe(120);

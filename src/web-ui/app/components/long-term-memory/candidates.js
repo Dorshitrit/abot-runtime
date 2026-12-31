@@ -7,16 +7,17 @@ import {
 import { renderMemoryIcon } from "./icons.js";
 
 function candidatePanelMarkup() {
-  return `<section class="memory-management-card memory-candidates" aria-label="Memory candidates">
+  return `<section class="memory-management-card memory-candidates co-worker-knowledge" aria-label="Memory candidates">
     <div class="co-worker-knowledge-heading">
       <div>
-        <h4>Learning candidates</h4>
-        <p>ABot may see these details while learning. Until they become saved memories, ABot should not rely on them as facts when answering you.</p>
+        <h4>Review candidates</h4>
+        <p>Save a detail now or let ABot wait for two independent confirmations.</p>
       </div>
       <button type="button" class="memory-icon-button" data-memory-candidates-refresh
         aria-label="Refresh candidates" title="Refresh candidates">${renderMemoryIcon("refresh")}</button>
     </div>
-    ${candidateListMarkup()}
+    ${candidateListMarkup({ showPromotionNote: false })}
+    <p class="co-worker-knowledge-note memory-candidate-hint">Candidates are tentative until saved. Scores reflect the model’s assessment.</p>
   </section>`;
 }
 
@@ -38,7 +39,7 @@ export function mountMemoryCandidates(root, actions) {
     refresh.disabled = busy;
     panel.setAttribute("aria-busy", String(busy));
     const showCount = snapshot.candidatesLoaded && !snapshot.candidateError;
-    count.textContent = showCount ? `(${snapshot.candidates.length})` : "";
+    count.textContent = showCount ? String(snapshot.candidates.length) : "";
     renderCandidateList(panel, snapshot);
   }
   return { render };

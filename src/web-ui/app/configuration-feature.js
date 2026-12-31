@@ -17,6 +17,7 @@ export function createConfigurationFeature({
   dom,
   runtimeClient,
   selectedEnvironmentId,
+  activateWorkspace,
   recordControlEvent,
   getOperationsSummary,
   onNavigationChange = () => {},
@@ -31,6 +32,8 @@ export function createConfigurationFeature({
   let activation;
   let modelSetup;
   let modelRemoval;
+  let reviewEnvironment;
+  let visitedResources = false;
   const providerManagement = createProviderManagement({
     root: dom.configDashboard.parentElement, runtimeClient, getEnvironmentId: selectedEnvironmentId,
     getWorkspace: () => configWorkspace, onSaved: () => activation.markPending(),
@@ -52,11 +55,13 @@ export function createConfigurationFeature({
     onClosed: () => onConfigurationSettled(),
   });
   const longTermMemorySetup = createLongTermMemorySetup({
+    onReviewRestart: reviewMemoryRestart,
+    onPendingChange: (pending) => activation?.setMemoryPending?.(pending),
     onAddConnection: (options) => memoryConnection.open(options),
     onEnvironmentChanged: () => memoryConnection.environmentChanged(),
     getEnvironmentId: selectedEnvironmentId,
     loadStatus: (environmentId) =>
-      runtimeClient.loadLongTermMemoryStatus(environmentId),
+      runtimeClient.loadLongTermMemoryStatus(environmentId, { includeUsage: true }),
     discoverModels: (providerId, environmentId) =>
       runtimeClient.discoverLongTermMemoryModels({
         environmentId,
@@ -67,7 +72,7 @@ export function createConfigurationFeature({
         environmentId,
         ...input,
       });
-      activation?.markPending();
+      activation?.markPending("memory");
       return result;
     },
     saveProfile: (input, environmentId) =>
@@ -76,7 +81,7 @@ export function createConfigurationFeature({
       runtimeClient.removeMemoryEmbeddingProfile(input, environmentId),
     disableMemory: async (environmentId) => {
       const result = await runtimeClient.disableLongTermMemory(environmentId);
-      activation?.markPending();
+      activation?.markPending("memory");
       return result;
     },
     recordControlEvent,
@@ -88,6 +93,19 @@ export function createConfigurationFeature({
     endRuntimeMutation: () => configWorkspace?.endExternalRuntimeMutation(),
   });
 
+  async function openMemorySetup() {
+    const id = selectedEnvironmentId();
+    if (!await activateWorkspace("memory") || id !== selectedEnvironmentId()) return false;
+    return memoryWorkspace.activate("setup", { focus: true });
+  }
+
+  async function reviewMemoryRestart() {
+    const id = selectedEnvironmentId();
+    if (!await activateWorkspace("config") || id !== selectedEnvironmentId()) return;
+    reviewEnvironment = id;
+    activation.reviewPending();
+  }
+
   const memoryWorkspace = createMemoryWorkspace({ root: dom.memoryWorkspacePanel });
   let longTermMemoryManager;
   const longTermMemoryController = createLongTermMemoryController({
@@ -98,6 +116,7 @@ export function createConfigurationFeature({
   });
   longTermMemoryManager = createLongTermMemoryManager({
     actions: longTermMemoryController,
+    onStatusChange: memoryWorkspace.renderStatus,
     getEnvironmentId: selectedEnvironmentId,
   });
   longTermMemorySetup.mount(dom.memorySetupRoot);
@@ -162,12 +181,7 @@ export function createConfigurationFeature({
     refreshConnection: () => {},
     onOpen: (id) => {
       if (id === "coworker") return dom.learningWorkspaceButton?.click();
-      if (id === "memory") {
-        dom.memoryWorkspaceButton?.click();
-        if (dom.memoryWorkspacePanel?.hidden === false)
-          memoryWorkspace.activate("setup");
-        return;
-      }
+      if (id === "memory") return void openMemorySetup();
       dom.pluginsWorkspaceButton?.click();
     },
   });
@@ -213,6 +227,7 @@ export function createConfigurationFeature({
       activation?.markPending();
       return result;
     },
+    onOpenMemorySetup: openMemorySetup,
     onAddModel: async (options) => {
       if (modelSetup?.isOpen() || memoryConnection.isOpen()) return;
       if (!configWorkspace.beginExternalRuntimeMutation("model setup")) return;
@@ -234,14 +249,23 @@ export function createConfigurationFeature({
   });
 
   activation = createRuntimeConfigActivation({
-    onAppliedSettled: () => onConfigurationSettled(),
+    onAppliedSettled: async ({ refreshed }) => {
+      const settled = await onConfigurationSettled();
+      const returnToSetup = reviewEnvironment !== undefined && reviewEnvironment === selectedEnvironmentId();
+      reviewEnvironment = undefined;
+      if (refreshed && settled !== false && returnToSetup) await openMemorySetup();
+      return settled;
+    },
     root: dom.configDashboard.parentElement,
     getWorkspace: () => configWorkspace,
     apply: () =>
       runtimeClient.applyRuntimeConfiguration(selectedEnvironmentId()),
     getEnvironmentId: selectedEnvironmentId,
     refresh: async () => {
-      const refreshed = await configWorkspace.load({ protectUnsaved: false });
+      const refreshed = await configWorkspace.load({
+        protectUnsaved: false,
+        requireMemoryRefresh: reviewEnvironment !== undefined && reviewEnvironment === selectedEnvironmentId(),
+      });
       if (refreshed) pluginManager.markApplied?.();
       await onConfigurationApplied();
       return refreshed;
@@ -309,6 +333,16 @@ export function createConfigurationFeature({
   const prepareDiscardChanges = configWorkspace.prepareDiscardChanges;
   return {
     ...configWorkspace,
+    openMemorySetup,
+    setWorkspace(workspace) {
+      if (workspace !== "config") reviewEnvironment = undefined;
+      configWorkspace.setWorkspace(workspace);
+      if (workspace === "resources") visitedResources = true;
+      if (visitedResources && (workspace === "models" || workspace === "memory")) {
+        visitedResources = false;
+        void longTermMemorySetup.refreshUsage().then(configWorkspace.syncEmbeddingUsage);
+      }
+    },
     onMemoryPromoted: longTermMemoryController.refreshAfterPromotion,
     async showSessionMemory({ id, position }) {
       memoryWorkspace.activate("memories");

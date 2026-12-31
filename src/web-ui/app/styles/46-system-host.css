@@ -29,9 +29,14 @@
   line-height: 1.6;
 }
 
-.system-host-permissions { margin-block: 20px; border-block: 1px solid var(--line); padding-block: 16px; }
+.system-host-permissions { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 16px; }
 .system-host-permission-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.system-host-permission-heading h3 { margin: 0; font-size: var(--font-size-base); font-weight: 500; }
+.system-host-permissions > h3 { margin: 0; font-size: var(--font-size-xl); font-weight: 500; }
+.system-host-permissions .view-tab-panel .system-host-permission-route { padding-top: 0; border: none; }
+.system-host-permission-info summary { color: var(--muted); cursor: pointer; }
+.system-host-permission-info[open] summary { margin-bottom: 8px; }
+.system-host-permissions > .system-host-note { margin: 8px 0; }
+.system-host-permission-row [role="status"] { flex: 1 0 100%; color: var(--text); scroll-margin-block: 12px; }
 .system-host-permission-heading h4 { margin: 0; font-size: var(--font-size-sm); font-weight: 500; }
 .system-host-permission-route { margin-block: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
 .system-host-permission-row > strong { flex: 1 1 160px; font-weight: 400; }
@@ -45,7 +50,7 @@
 
 .system-host-note { color: var(--config-muted, var(--muted)); }
 
-.system-host-panel button {
+.system-host-panel button:where(:not(.view-tab)) {
   min-height: 32px;
   padding: 5px 10px;
   border: 1px solid transparent;
@@ -57,7 +62,7 @@
   box-shadow: none;
 }
 
-.system-host-panel button:hover:not(:disabled) {
+.system-host-panel button:where(:not(.view-tab)):hover:not(:disabled) {
   border-color: var(--line);
   background: var(--control-bg-hover);
   transform: none;

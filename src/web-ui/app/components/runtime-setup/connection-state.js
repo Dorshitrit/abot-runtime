@@ -6,30 +6,61 @@ import { normalizeProvider, defaultSetupProviderAddress } from "./validation.js"
 import { modelProviderTraits, supportsProviderPromptCache } from "../../lib/model-provider-traits.js";
 import { readSetupContextWindowFeedback } from "./context-window-feedback.js";
 
+function savedTablesAccess(state) {
+  if (state.existingModel) return state.existingModel.tablesAccess;
+  return state.recoveryTablesAccess;
+}
+
+// A different connection requires a new route. Keep an explicit denial of Tables access.
+export function resetConnectionRoute(state) {
+  state.executionPolicy = "";
+  if (state.tablesAccess === "disabled") return;
+  // An omitted field would keep the saved denial on disk but show EA's checked default.
+  const savedAccess = savedTablesAccess(state);
+  const clearSavedGrant = savedAccess === "enabled";
+  state.tablesAccess = clearSavedGrant ? "default" : savedAccess;
+}
+
 export function selectSetupProvider(state, value) {
   const provider = normalizeProvider(value);
   const providerChanged = state.provider !== provider;
   if (providerChanged) {
     state.modelId = "";
+    resetConnectionRoute(state);
     state.baseUrl = defaultSetupProviderAddress(provider);
-    state.contextWindowTokens = suggestedContextWindowTokens(provider, state.provider, state.defaultContextWindowTokens, state.contextWindowTokens);
+    suggestSetupContext(state, provider);
     Object.assign(state, setupReasoningState(), setupPromptCacheState());
   }
   state.provider = provider;
 }
 
-function contextWindowSuggestion(providerType, genericDefault) {
-  return textOf(modelProviderTraits(providerType).contextWindowTokens ?? genericDefault);
+// Keep typed values (even if equal to the suggestion), saved profiles and managed server settings.
+export function suggestSetupContext(state, providerType, model = "", container = null) {
+  if (state.contextWindowEdited || state.existingModel) return;
+  const previous = state.contextWindowSuggestion ?? state.defaultContextWindowTokens;
+  if (state.contextWindowTokens !== previous) return;
+  const traits = modelProviderTraits(providerType);
+  const suggested = traits.contextWindowTokens ?? state.defaultContextWindowTokens;
+  const limits = traits.contextWindowLimits;
+  const id = model.replace(/-\d{4}-\d{2}-\d{2}$/u, "");
+  const next = textOf(limits && Object.hasOwn(limits, id) ? Math.min(suggested, limits[id]) : suggested);
+  if (!next) return;
+  state.contextWindowSuggestion = next;
+  state.contextWindowTokens = next;
+  const input = container?.querySelector('[data-runtime-setup-field="context-window"]');
+  if (input && input.value !== next) input.value = next;
 }
 
-/**
- * A provider may suggest its own context window. A value the operator typed
- * is theirs and survives a provider change; only an untouched suggestion moves.
- */
-export function suggestedContextWindowTokens(providerType, previousProviderType, genericDefault, current) {
-  const untouched = textOf(current) === contextWindowSuggestion(previousProviderType, genericDefault);
-  if (!untouched) return current;
-  return contextWindowSuggestion(providerType, genericDefault) || current;
+// The selected server supplies this value. A new provider can suggest a different one.
+export function setManagedSetupContext(state, tokens) {
+  state.contextWindowEdited = false;
+  state.contextWindowSuggestion = String(tokens);
+  state.contextWindowTokens = state.contextWindowSuggestion;
+}
+
+export function editSetupContext(state, value) {
+  state.contextWindowEdited = true;
+  state.contextWindowTokens = value;
 }
 
 export function canEditSetupConnection(state) {
@@ -61,6 +92,9 @@ export function hasSetupConnectionChanges(state) {
 export function canContinueSavedConnection(state, apiKey = "") {
   if (!state.existingModel || !state.activation || apiKey) return false;
   if (!canEditSetupConnection(state)) return true;
+  // Profile-only edits need saving but do not invalidate a pending embedding.
+  if ((state.tablesAccess ?? "default") !== (state.existingModel.tablesAccess ?? "default")) return false;
+  if (state.executionPolicy && state.executionPolicy !== state.existingModel.executionPolicy) return false;
   return !hasSetupConnectionChanges(state);
 }
 
@@ -83,10 +117,13 @@ function setupConnectionSaveError(error) {
   return "Could not save your connection. Check the model and connection details, then try again.";
 }
 
-export function updateSetupConnectionField(state, field, value) {
+export function updateSetupConnectionField(state, field, value, container) {
   if (!canEditSetupConnection(state)) return;
-  if (field === "model-id") state.modelId = value;
-  if (field === "context-window") state.contextWindowTokens = value;
+  if (field === "model-id") {
+    state.modelId = value;
+    suggestSetupContext(state, state.provider, value, container);
+  }
+  if (field === "context-window") editSetupContext(state, value);
   if (["ollama-base-url", "llamacpp-base-url"].includes(field)) state.baseUrl = value;
   if (updateSetupReasoningSummaryField(state, field, value)) return false;
   if (updateSetupPromptCacheField(state, field, value)) return true;
@@ -96,9 +133,15 @@ export function updateSetupConnectionField(state, field, value) {
 export function receiveSetupConnection(state, setup) {
   state.editableConnection = setup?.editableConnection || null;
   state.existingModel = setup?.existingModel || null;
+  // Only an unchanged legacy profile may inherit its effective route.
+  state.executionPolicy = state.existingModel?.executionPolicy;
+  state.recoveryTablesAccess = setup?.recoveryTablesAccess === "disabled" ? "disabled" : undefined;
+  state.tablesAccess = savedTablesAccess(state);
   Object.assign(state, setupReasoningState(state.existingModel || {}), setupPromptCacheState(state.existingModel || {}));
   Object.assign(state, setupReasoningSummaryState(state.existingModel || undefined));
   state.defaultContextWindowTokens = textOf(setup?.defaultContextWindowTokens);
+  state.contextWindowEdited = false;
+  state.contextWindowSuggestion = undefined;
   state.contextWindowTokens = textOf(
     state.existingModel?.contextWindowTokens ??
       setup?.defaultContextWindowTokens,

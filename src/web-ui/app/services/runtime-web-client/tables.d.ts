@@ -17,6 +17,13 @@ export interface TableRequests {
   queryTables(input: { kind: "catalog"; search?: string }, environmentId?: string): Promise<Extract<TableQueryResult, { tables: unknown }>>;
   queryTables(input: { kind: "rows"; tableId: string } & Fields, environmentId?: string): Promise<Extract<TableQueryResult, { rows: unknown }>>;
   queryTables(input: { kind: "trash" }, environmentId?: string): Promise<{ items: TrashItem[] }>;
+  queryTables(input: { kind: "preferences" }, environmentId?: string): Promise<{
+    preferences: Pick<NonNullable<AgentNotes["preferences"]>, "firstName" | "preferredLanguage" | "timeZone">;
+  }>;
+  queryTables(input: { kind: "personalization-options" }, environmentId?: string): Promise<{
+    supervisors: { id: string; label: string }[];
+    serverTimeZone: string;
+  }>;
   queryTables(input: { kind: "notes" }, environmentId?: string): Promise<AgentNotes & { limits: { notes: number; details: number } }>;
   changeTables(input: Fields, environmentId?: string): Promise<ChangeResult>;
 }

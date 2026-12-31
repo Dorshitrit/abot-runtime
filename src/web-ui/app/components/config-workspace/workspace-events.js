@@ -3,7 +3,6 @@ import { activateEditedReasoningBudget, syncActivatedReasoningBudget } from "./r
 import { shouldRefreshReasoningBudgetFields } from "./reasoning-budget.js";
 import { rememberCalibrationDisclosure } from "./calibration-disclosure.js";
 import { textOf } from "../../lib/text-format.js";
-import { resolveModelExecutionRoute } from "./config-model.js";
 import { configuredProviderConnections } from "./provider-connections.js";
 import {
   setModelPluginEnabled,
@@ -19,6 +18,7 @@ export function createConfigWorkspaceEvents({
   dom,
   eventTarget,
   onAddModel,
+  onOpenMemorySetup,
   onChatgptAccounts,
   onProviderAction,
   onRemoveModel,
@@ -45,7 +45,7 @@ export function createConfigWorkspaceEvents({
   syncDirtyPresentation,
 }) {
   function configFieldUsesChangeEvent(element) {
-    return element.matches("select, input[type=checkbox]");
+    return element.matches("select, input[type=checkbox], input[type=radio]");
   }
 
   function applyConfigFieldValue(config, path, value) {
@@ -55,20 +55,6 @@ export function createConfigWorkspaceEvents({
     }
     deleteConfigPathValue(config, path);
     if (path[0] === "execution") pruneEmptyExecutionConfig(config);
-  }
-
-  function syncExecutionRouteDescription(select) {
-    if (select.dataset.valueType !== "execution-policy") return;
-    const route = resolveModelExecutionRoute(select.value);
-    const container = select.closest("[data-config-execution-route]");
-    const label = container?.querySelector(
-      "[data-config-execution-route-label]",
-    );
-    const description = container?.querySelector(
-      "[data-config-execution-route-copy]",
-    );
-    if (label) label.textContent = route.label;
-    if (description) description.textContent = route.description;
   }
 
   function shouldRefreshPluginAvailability(element) {
@@ -96,10 +82,14 @@ export function createConfigWorkspaceEvents({
     if (activatedGeneration)
       syncActivatedReasoningBudget(dom.configDashboard, file, state.configDashboard, activatedGeneration);
     if (commit) void refreshParameterPreview();
-    syncExecutionRouteDescription(element);
     if (!commit) return;
     if (shouldRefreshPluginAvailability(element)) {
+      const focused = element.ownerDocument?.activeElement === element;
       renderConfigDashboard();
+      if (focused) {
+        dom.configDashboard.querySelector('input[data-value-type="execution-policy"]:checked')
+          ?.focus({ preventScroll: true });
+      }
       return;
     }
     if (shouldRefreshReasoningBudgetFields(file, path, element.dataset.valueType)) renderConfigDashboard();
@@ -236,6 +226,7 @@ export function createConfigWorkspaceEvents({
     const kind = element.dataset.kind;
     const id = element.dataset.id;
     if (dashboardIsBusy()) return;
+    if (action === "memory-setup") { void onOpenMemorySetup?.(); return; }
     if (action === "model-parameters-recommended") { parameterEdits?.handle(element); return; }
     if (action === "edit-provider" || action === "delete-provider") {
       const files = state.configDashboard?.files;
@@ -245,8 +236,11 @@ export function createConfigWorkspaceEvents({
       return;
     }
     if (action === "chatgpt-accounts") { onChatgptAccounts?.(element.dataset.accountRef || ""); return; }
-    if (action === "add-model") {
-      onAddModel?.({ providerId: element.dataset.providerId || undefined });
+    if (action === "add-model" || action === "add-provider") {
+      onAddModel?.({
+        providerList: action === "add-provider" ? "new" : "saved",
+        providerId: element.dataset.providerId || undefined,
+      });
       return;
     }
     if (action === "remove-model") {

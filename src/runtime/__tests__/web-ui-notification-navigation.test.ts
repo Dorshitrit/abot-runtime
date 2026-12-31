@@ -89,6 +89,24 @@ test("only an attended Home window suppresses its agent's notifications", () => 
   ]);
 });
 
+test("an expanded agent keeps Chat notifications enabled while the agent menu is open", async () => {
+  const f = createFixture();
+  await f.shell.activateWorkspace("chat");
+  Object.assign(f.state, { connected: true, currentSessionId: "chat-1" });
+  let covered = true, attended = "abot";
+  f.feature.setAgents({ attendedId: () => attended, coversChat: () => covered });
+  f.feature.presenceChanged();
+  expect(f.send.mock.lastCall?.[0]).toMatchObject({ active: true, agentId: "abot" });
+  attended = "";
+  f.feature.presenceChanged();
+  expect(f.send.mock.lastCall?.[0]).toMatchObject({ active: false, sessionId: "chat-1" });
+  covered = false;
+  f.feature.presenceChanged();
+  expect(f.send.mock.lastCall?.[0]).toMatchObject({ active: true, sessionId: "chat-1" });
+  f.state.connected = false;
+  f.feature.presenceChanged();
+});
+
 describe("notification backend navigation", () => {
   test.each(["bridge", "unconfigured"])("%s hides and rejects the notification workspace", async (backend) => {
     const f = createFixture(backend);

@@ -1,10 +1,14 @@
-import type { KnowledgeSkillDocument } from "../store.js";
+import type { KnowledgeSkillDefinition } from "../store.js";
 
-export const ABOT_STUDIO_SKILL: KnowledgeSkillDocument = Object.freeze({
+export const ABOT_STUDIO_SKILL: KnowledgeSkillDefinition = Object.freeze({
   skillId: "abot-studio",
   name: "ABot Studio",
-  description: "Use to design, create, edit, validate or explain ABot Studio automation drafts and reusable agents.",
+  discoveryName: "Automation Builder (ABot Studio)",
+  description: "Build, edit and validate automation workflows with connected steps, tools and reusable agents. For scheduling a future chat request, use schedules.",
   content: `# ABot Studio
+
+## Choose the right tool
+Use schedules when the user wants a request answered in chat at a future time or on a recurring schedule. Use ABot Studio when the user wants to build, edit, validate or explain an automation workflow or a reusable agent. A workflow may have a scheduled trigger. A time or recurrence alone does not request a workflow.
 
 ## Design the workflow
 Identify the inputs, requested result, destination and any requested trigger. Clarify missing choices that affect the design. Use tool steps for concrete operations and agent steps for judgment. Preserve the selected models and tools.

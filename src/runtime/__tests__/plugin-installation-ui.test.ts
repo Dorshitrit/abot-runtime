@@ -118,6 +118,24 @@ test("website handoff opens Discover and reviews, but does not install", async (
     "/plugins?environment=dev&tab=discover",
   );
 });
+test.each([
+  { ref: "", path: "", open: false },
+  { ref: "stable", path: "", open: true },
+  { ref: "", path: "plugins/example", open: true },
+])(
+  "Discover shows prefilled revision and folder options ($ref, $path)",
+  ({ ref, path, open }) => {
+    const { controller } = harness();
+    const html = renderPluginDiscovery({
+      ...controller.state,
+      source: { repository: review.source.repository, ref, path },
+    });
+    expect(html).toContain(open ? "<details open>" : "<details>");
+    expect(html).toMatch(new RegExp(`name="ref"[^>]*value="${ref}"`));
+    expect(html).toMatch(new RegExp(`name="path"[^>]*value="${path}"`));
+  },
+);
+
 test("untrusted manifest content remains text in the review", () => {
   const html = renderPluginDiscovery({
     source: review.source,

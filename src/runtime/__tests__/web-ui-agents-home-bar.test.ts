@@ -245,15 +245,16 @@ test("moving the roster restores the same agent or its overflow control after bu
   expect(documentRoot.activeElement).toBe(outside);
 });
 
-function railFixture() {
+function railFixture(dataset: { agentId?: string; agentsAction?: string } = { agentId: "abot" }) {
   const desktop = { matches: true, addEventListener: vi.fn() };
   const navigation = { navigation: "labels" };
-  const button = { dataset: { agentId: "abot" } };
+  const button = { dataset };
   let click!: (event: object) => Promise<void>;
   let environment = "dev";
   let home = false;
   const activate = vi.fn(() => { home = true; return true; });
   const prepareHome = vi.fn(async (): Promise<null | (() => boolean)> => activate);
+  const showConversations = vi.fn(() => true);
   const onAction = vi.fn();
   const barRoot = { parentElement: null as object | null, contains: (value: object) => value === button };
   const host = () => ({ prepend() { barRoot.parentElement = this; } });
@@ -266,10 +267,10 @@ function railFixture() {
   };
   const view = { root: host(), barRoot, refreshBar: vi.fn(), dismissBar: vi.fn() };
   const placement = createAgentRailPlacement({
-    rail, view, prepareHome, isHome: () => home, onAction, getEnvironmentId: () => environment, onLayoutChange: vi.fn(),
+    rail, view, prepareHome, showConversations, isHome: () => home, onAction, getEnvironmentId: () => environment, onLayoutChange: vi.fn(),
   });
   return {
-    rail, view, activate, prepareHome, onAction, placement, desktop, navigation,
+    rail, view, activate, prepareHome, showConversations, onAction, placement, desktop, navigation,
     press() { return click({ target: { closest: () => button } }); },
     switchEnvironment() { environment = "prod"; },
   };
@@ -294,8 +295,23 @@ test("only one roster moves between the labeled rail and Home when the layout ch
   expect(placement.sync(true)).toBe(true);
 });
 
-test("rail actions honor navigation guards and abort stale selections before changing workspace", async () => {
+test("a rail agent opens in place without preparing a Home transition", async () => {
   const h = railFixture();
+  await h.press();
+  expect(h.showConversations).not.toHaveBeenCalled();
+  h.placement.sync(true);
+  h.showConversations.mockReturnValueOnce(false);
+  await h.press();
+  expect(h.onAction).not.toHaveBeenCalled();
+  await h.press();
+  expect(h.showConversations).toHaveBeenCalledTimes(2);
+  expect(h.onAction).toHaveBeenCalledOnce();
+  expect(h.prepareHome).not.toHaveBeenCalled();
+  expect(h.activate).not.toHaveBeenCalled();
+});
+
+test("rail management actions honor navigation guards and abort stale selections before changing workspace", async () => {
+  const h = railFixture({ agentsAction: "create" });
   h.placement.sync(true);
   h.prepareHome.mockResolvedValueOnce(null);
   await h.press();

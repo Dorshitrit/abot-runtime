@@ -33,6 +33,7 @@ import type {
 } from "./contracts.js";
 import { inspectRuntimeSetupRequirement, inspectSetupSource } from "./runtime-availability.js";
 import { readSavedModelCatalog } from "./saved-model-catalog.js";
+import { supervisorNoteProfiles } from "./note-sharing.js";
 import type { LearningChangedEvent } from "../../runtime/passive-learning/contracts.js";
 
 export class RuntimeEnvironmentRegistry {
@@ -100,11 +101,33 @@ export class RuntimeEnvironmentRegistry {
     return this.environments.get(environmentId)?.nativePermissions;
   }
 
+  noteSharingProfiles(environmentId: string) {
+    this.requireEnvironmentIntakeOpen();
+    if (this.setupActivationPending || !this.isConfiguredStorageEnvironment(environmentId)) return [];
+    const active = this.environments.get(environmentId);
+    return supervisorNoteProfiles(active?.services.config, this.options);
+  }
+
   existingToolSandboxEnabled(environmentId: string): boolean | null {
     if (this.stopped || this.applying || this.setupActivationPending) return null;
     const active = this.environments.get(environmentId);
     if (active?.getOwnership() === undefined) return null;
     return active.services.config.toolSandboxEnabled === true;
+  }
+
+  /** Inspect already-started owners only. Never start a dormant environment to show profile usage. */
+  embeddingProfileOwners() {
+    this.requireEnvironmentIntakeOpen();
+    const owners = [...this.environments].filter(([, env]) => env.getOwnership() !== undefined)
+      .map(([id, env]) => ({
+        id,
+        memory: env.services.config.longTermMemory,
+        resources: env.services.informationBasket,
+      }));
+    const expected = this.configuredEnvironments?.environments.map(({ id }) => id) ?? [...this.desiredEnvironmentIds];
+    const complete = !this.setupActivationPending && expected.length > 0 &&
+      expected.every(id => owners.some(owner => owner.id === id));
+    return { owners, complete };
   }
 
   requirePluginInactive(

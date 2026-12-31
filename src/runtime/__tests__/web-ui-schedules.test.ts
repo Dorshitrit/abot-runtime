@@ -28,6 +28,27 @@ function scheduleClient() {
 }
 
 describe("schedules management", () => {
+  test("reads only preferences for new schedules and preserves explicit zones and existing jobs", async () => {
+    const queryTables = vi.fn(async () => ({ preferences: { timeZone: "Asia/Jerusalem" } }));
+    const client = { ...scheduleClient(), supportsTables: () => true, queryTables };
+    const controller = createSchedulesController({
+      client, getEnvironmentId: () => "dev", render: vi.fn(), openConversation: vi.fn(),
+    });
+    await controller.load();
+    expect(queryTables).toHaveBeenCalledExactlyOnceWith({ kind: "preferences" }, "dev");
+    controller.beginEdit();
+    expect(controller.snapshot().editor.initialValues).toEqual({ timeZone: "Asia/Jerusalem" });
+    await controller.openCreate({ title: "Template", timeZone: "Europe/Paris" });
+    expect(controller.snapshot().editor.initialValues).toMatchObject({ title: "Template", timeZone: "Europe/Paris" });
+    controller.beginEdit("job-1");
+    expect(controller.snapshot().editor).toMatchObject({ initialValues: null, job: { id: "job-1" } });
+    queryTables.mockRejectedValueOnce(new Error("unavailable"));
+    await controller.load();
+    controller.beginEdit();
+    expect(controller.snapshot().editor.initialValues).toBeNull();
+    expect(controller.snapshot().error).toBe("");
+  });
+
   test.each(["ask", "full_access", "full_plus"])(
     "serializes the selected %s authority for creation and permission-only editing",
     (mode) => {
@@ -130,7 +151,12 @@ describe("schedules management", () => {
   test("late reads cannot expose jobs from the previous environment", async () => {
     let resolveOld!: (value: { jobs: { id: string }[] }) => void;
     let environmentId = "old";
-    const client = scheduleClient();
+    const client = {
+      ...scheduleClient(), supportsTables: () => true,
+      queryTables: async (_query: unknown, environment: string) => ({
+        preferences: { timeZone: environment === "old" ? "America/New_York" : "Europe/Paris" },
+      }),
+    };
     client.listSchedules = vi.fn((id: string) =>
       id === "old"
         ? new Promise((resolve) => {
@@ -150,6 +176,8 @@ describe("schedules management", () => {
     resolveOld({ jobs: [{ id: "old-job" }] });
     await oldRead;
     expect(controller.snapshot().jobs).toEqual([{ id: "new-job" }]);
+    controller.beginEdit();
+    expect(controller.snapshot().editor.initialValues).toEqual({ timeZone: "Europe/Paris" });
   });
 
   test("save failure retains the editor and action failure is visible", async () => {

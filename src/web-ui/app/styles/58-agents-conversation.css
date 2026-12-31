@@ -1,5 +1,10 @@
-/* The Home body bounds the overlays. Keep normal dashboard controls clickable between windows. */
+/* Keep the workspace usable between floating windows, including when Home is hidden. */
 .home-agents { min-width: 0; color: var(--text); }
+.app-shell > .home-agents[data-agent-overlay] {
+  display: block; position: absolute; inset: 0 0 0 var(--workspace-rail-width);
+  z-index: 34; pointer-events: none;
+}
+.home-agents[data-agent-overlay] > :not(.agents-window-layer) { pointer-events: auto; }
 .home-agents[hidden], .home-agents [hidden] { display: none !important; }
 .home-agents .agents-plain { background: transparent; border: 0; color: var(--muted); padding: 7px 10px; font-size: 12px; box-shadow: none; }
 .home-agents .agents-plain:hover, .home-agents .agents-close:hover { color: var(--text); background: var(--panel-soft); }

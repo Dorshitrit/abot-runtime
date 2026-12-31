@@ -72,7 +72,7 @@ export async function recoverCommittedModelAddition(
   );
   if (!savedProviderMatchesRequest) rejectModelProfileCollision();
   const expectedProfile = await prepareModelSetupProfile(provider, input);
-  if (!expectedProfile.matchesSaved(saved.profile)) rejectModelProfileCollision();
+  if (!expectedProfile.matchesSaved(saved.profile, "committed")) rejectModelProfileCollision();
   const credential = await prepareModelCredential(
     options,
     provider.config,

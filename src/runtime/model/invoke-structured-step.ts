@@ -81,6 +81,7 @@ export async function invokeStructuredModelStep<T>(params: {
   modelStep: ModelStep;
   format: ModelGatewayJsonSchemaFormat;
   streamRepetition?: StreamRepetitionPolicy;
+  reasoningRetryInstruction?: string;
   messages: ChatMessage[];
   promptCacheBoundaryBeforeMessage?: ChatMessage;
   createInvocationTailMessages?: () => readonly ChatMessage[];
@@ -145,6 +146,7 @@ export async function invokeStructuredModelStep<T>(params: {
       boundSteeringVersion: params.boundSteeringVersion,
       format: attemptFormat,
       ...(params.streamRepetition ? { streamRepetition: params.streamRepetition } : {}),
+      ...(params.reasoningRetryInstruction ? { reasoningRetryInstruction: params.reasoningRetryInstruction } : {}),
       takeOutputRetry,
       ...(controlsTimeoutRetryAvailable ? { takeTimeoutRetry } : {}),
       ...(structuredOutputRepair ? { structuredOutputRepair } : {}),
